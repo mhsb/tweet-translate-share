@@ -178,6 +178,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
 
                 OutlinedTextField(
+                    value = f.postSignature,
+                    onValueChange = { form = f.copy(postSignature = it) },
+                    label = { Text("امضای انتهای پست (لینک کانال، لینک جوین و…)") },
+                    supportingText = { Text("در انتهای کپشن ایتا اضافه می‌شود؛ خالی = چیزی اضافه نمی‌شود.") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    textStyle = TextStyle(textDirection = TextDirection.Content),
+                )
+
+                OutlinedTextField(
                     value = f.preferredPackage,
                     onValueChange = { form = f.copy(preferredPackage = it) },
                     label = { Text("نام پکیج ترجیحی برای ایتا (خالی = انتخاب‌گر)") },

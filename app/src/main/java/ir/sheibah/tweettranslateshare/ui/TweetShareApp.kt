@@ -85,7 +85,7 @@ fun HomeScreen(vm: ShareViewModel, onOpenSettings: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("توییت‌مترجم") },
+                title = { Text("فرامرزیار") },
                 actions = {
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "تنظیمات")
@@ -304,7 +304,11 @@ private fun PreviewContent(
     }
 
     val urlSuffix = if (config.appendOriginalUrl && state.tweet.url.isNotBlank()) "\n\n${state.tweet.url}" else ""
-    val caption = state.translation + urlSuffix
+    // The channel signature always goes last. It is part of the caption everywhere (length check,
+    // clipboard, text sent to Eitaa) so the post is identical however it is delivered.
+    val signature = config.postSignature.trim()
+    val signatureSuffix = if (signature.isNotEmpty()) "\n\n$signature" else ""
+    val caption = state.translation + urlSuffix + signatureSuffix
     val tooLong = caption.length > config.captionLimit
     // When the caption is too long, default to sending the text as a separate message.
     var separate by rememberSaveable { mutableStateOf(true) }

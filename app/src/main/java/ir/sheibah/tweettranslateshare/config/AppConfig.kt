@@ -30,6 +30,8 @@ data class AppConfig(
     val captionLimit: Int = 1000,
     val sendPhotosSeparately: Boolean = false,
     val appendOriginalUrl: Boolean = false,
+    /** Channel signature / join link etc., added at the very end of the Eitaa post (empty = nothing). */
+    val postSignature: String = "",
 ) {
     /** False when automatic translation cannot run, so the manual (copy/paste) mode is used. */
     val canTranslate: Boolean
@@ -72,6 +74,7 @@ class AppSettings(context: Context) {
         captionLimit = prefs.getInt(K_CAPTION_LIMIT, 1000),
         sendPhotosSeparately = prefs.getBoolean(K_SEND_PHOTOS, false),
         appendOriginalUrl = prefs.getBoolean(K_APPEND_URL, false),
+        postSignature = prefs.getString(K_SIGNATURE, "").orEmpty(),
     )
 
     fun save(config: AppConfig) {
@@ -87,6 +90,7 @@ class AppSettings(context: Context) {
             putInt(K_CAPTION_LIMIT, config.captionLimit)
             putBoolean(K_SEND_PHOTOS, config.sendPhotosSeparately)
             putBoolean(K_APPEND_URL, config.appendOriginalUrl)
+            putString(K_SIGNATURE, config.postSignature)
         }
         secure.edit { putString(K_API_KEY, config.apiKey) }
     }
@@ -104,5 +108,6 @@ class AppSettings(context: Context) {
         const val K_CAPTION_LIMIT = "caption_limit"
         const val K_SEND_PHOTOS = "send_photos_separately"
         const val K_APPEND_URL = "append_url"
+        const val K_SIGNATURE = "post_signature"
     }
 }

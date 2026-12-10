@@ -1,10 +1,10 @@
-# tweet-translate-share (توییت‌مترجم)
+# tweet-translate-share (فرامرزیار)
 
 Personal-use Android app. Share a tweet from the X/Twitter app → the app builds a tweet card image and a Persian translation → send both to the Eitaa app with Android Share, where you add your commentary and post.
 
 ## Workflow
 
-1. In the X app, tap **Share** on a tweet and pick **توییت‌مترجم**.
+1. In the X app, tap **Share** on a tweet and pick **فرامرزیار**.
 2. The app fetches the tweet (public fxtwitter API), translates it through **your** AI provider (configured in Settings), and renders a PNG card (original text, photos, quote tweet; no translation inside the image).
 3. Preview: check/edit the Persian translation, then tap **ارسال به ایتا** (the caption is also copied to the clipboard) or **کپی ترجمه**.
 
@@ -29,6 +29,7 @@ The release signing key (`app/release.jks`) and its password are **intentionally
 - Optional extra header (name/value) for resellers that need one.
 - The translation prompt is editable. Default: translate to natural Persian, keep @mentions, #hashtags, URLs, numbers and names, output only the translation.
 - Settings also include: card theme (light/dark), preferred share package (empty = chooser), caption length limit (default 1000), "send photos separately", and "append original tweet URL to caption" (off by default).
+- **Post signature** (channel signature, join link, etc.): free multi-line text added at the very end of the Eitaa caption, after the optional tweet URL. Empty = nothing is added. It counts toward the caption length limit.
 
 ## Manual translation (no API key)
 
@@ -97,7 +98,7 @@ All card sizes and colors are in `app/src/main/java/ir/sheibah/tweettranslatesha
 
 ## فارسی
 
-**توییت‌مترجم** یک برنامه شخصی اندروید است. توییت را در برنامه ایکس «اشتراک‌گذاری» کنید و «توییت‌مترجم» را انتخاب کنید. برنامه تصویر کارت توییت و ترجمه فارسی را می‌سازد و با «ارسال به ایتا» به برنامه ایتا می‌فرستد؛ کپشن هم در کلیپ‌بورد کپی می‌شود.
+**فرامرزیار** یک برنامه شخصی اندروید است. توییت را در برنامه ایکس «اشتراک‌گذاری» کنید و «فرامرزیار» را انتخاب کنید. برنامه تصویر کارت توییت و ترجمه فارسی را می‌سازد و با «ارسال به ایتا» به برنامه ایتا می‌فرستد؛ کپشن هم در کلیپ‌بورد کپی می‌شود.
 
 **نصب:** لینک APK بالا را در مرورگر گوشی باز کنید، فایل را دانلود و نصب کنید (در صورت خواستن، «نصب برنامه‌های ناشناس» را برای مرورگر فعال کنید). به‌روزرسانی‌ها روی نسخه قبلی نصب می‌شوند.
 
