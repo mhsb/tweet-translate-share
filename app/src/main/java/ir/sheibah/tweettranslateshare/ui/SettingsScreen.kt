@@ -1,6 +1,7 @@
 package ir.sheibah.tweettranslateshare.ui
 
 import android.widget.Toast
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,11 +10,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -21,12 +22,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,13 +37,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.LaunchedEffect
 import ir.sheibah.tweettranslateshare.config.ApiFormat
 import ir.sheibah.tweettranslateshare.config.AppConfig
 import ir.sheibah.tweettranslateshare.config.AppSettings
@@ -50,12 +54,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val Ltr = TextStyle(textDirection = TextDirection.Ltr)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { AppSettings(context) }
     val scope = rememberCoroutineScope()
+    val c = MaterialTheme.colorScheme
 
     var form by remember { mutableStateOf<AppConfig?>(null) }
     var limitText by remember { mutableStateOf("") }
@@ -68,182 +75,232 @@ fun SettingsScreen(onBack: () -> Unit) {
         limitText = loaded.captionLimit.toString()
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("تنظیمات") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        val f = form
-        if (f == null) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("سرویس ترجمه (کلید و آدرس از فروشنده/پروکسی شما)", style = MaterialTheme.typography.titleMedium)
-
-                OutlinedTextField(
-                    value = f.baseUrl,
-                    onValueChange = { form = f.copy(baseUrl = it) },
-                    label = { Text("Base URL (مثلاً https://example.ir/v1)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = TextStyle(textDirection = TextDirection.Ltr),
-                )
-
-                Text("فرمت API")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = f.apiFormat == ApiFormat.OPENAI,
-                        onClick = { form = f.copy(apiFormat = ApiFormat.OPENAI) },
-                        label = { Text("OpenAI-compatible") },
-                    )
-                    FilterChip(
-                        selected = f.apiFormat == ApiFormat.ANTHROPIC,
-                        onClick = { form = f.copy(apiFormat = ApiFormat.ANTHROPIC) },
-                        label = { Text("Anthropic-compatible") },
-                    )
-                }
-
-                OutlinedTextField(
-                    value = f.apiKey,
-                    onValueChange = { form = f.copy(apiKey = it) },
-                    label = { Text("کلید API") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = TextStyle(textDirection = TextDirection.Ltr),
-                )
-
-                OutlinedTextField(
-                    value = f.model,
-                    onValueChange = { form = f.copy(model = it) },
-                    label = { Text("نام مدل") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = TextStyle(textDirection = TextDirection.Ltr),
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = f.extraHeaderName,
-                        onValueChange = { form = f.copy(extraHeaderName = it) },
-                        label = { Text("نام هدر اضافی") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                        textStyle = TextStyle(textDirection = TextDirection.Ltr),
-                    )
-                    OutlinedTextField(
-                        value = f.extraHeaderValue,
-                        onValueChange = { form = f.copy(extraHeaderValue = it) },
-                        label = { Text("مقدار هدر") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                        textStyle = TextStyle(textDirection = TextDirection.Ltr),
-                    )
-                }
-
-                OutlinedTextField(
-                    value = f.translationPrompt,
-                    onValueChange = { form = f.copy(translationPrompt = it) },
-                    label = { Text("پرامپت ترجمه") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 4,
-                )
-                OutlinedButton(
-                    onClick = { form = f.copy(translationPrompt = DEFAULT_PROMPT) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("بازگردانی پرامپت پیش‌فرض") }
-
-                HorizontalSwitch("کارت تیره", f.darkCard) { form = f.copy(darkCard = it) }
-                HorizontalSwitch("ارسال عکس‌های توییت جداگانه", f.sendPhotosSeparately) {
-                    form = f.copy(sendPhotosSeparately = it)
-                }
-                HorizontalSwitch("افزودن لینک اصلی توییت به کپشن", f.appendOriginalUrl) {
-                    form = f.copy(appendOriginalUrl = it)
-                }
-
-                OutlinedTextField(
-                    value = f.postSignature,
-                    onValueChange = { form = f.copy(postSignature = it) },
-                    label = { Text("امضای انتهای پست (لینک کانال، لینک جوین و…)") },
-                    supportingText = { Text("در انتهای کپشن ایتا اضافه می‌شود؛ خالی = چیزی اضافه نمی‌شود.") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                    textStyle = TextStyle(textDirection = TextDirection.Content),
-                )
-
-                OutlinedTextField(
-                    value = f.preferredPackage,
-                    onValueChange = { form = f.copy(preferredPackage = it) },
-                    label = { Text("نام پکیج ترجیحی برای ایتا (خالی = انتخاب‌گر)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = TextStyle(textDirection = TextDirection.Ltr),
-                )
-
-                OutlinedTextField(
-                    value = limitText,
-                    onValueChange = { text ->
-                        limitText = text.filter { it.isDigit() }.take(5)
-                    },
-                    label = { Text("حد طول کپشن (نویسه)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Button(
-                    onClick = {
-                        val limit = limitText.toIntOrNull()?.coerceIn(100, 4096) ?: 1000
-                        settings.save(f.copy(captionLimit = limit))
-                        limitText = limit.toString()
-                        Toast.makeText(context, "ذخیره شد", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("ذخیره") }
-
-                OutlinedButton(
-                    onClick = {
-                        testing = true
-                        testResult = null
-                        scope.launch {
-                            testResult = runCatching { LlmClient.testConnection(f) }
-                                .fold(
-                                    onSuccess = { "موفق. پاسخ مدل:\n$it" },
-                                    onFailure = { "خطا:\n${it.message ?: it.javaClass.simpleName}" },
-                                )
-                            testing = false
+    AppBackground {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    title = { Text("تنظیمات", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
                         }
                     },
-                    enabled = !testing,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (testing) "در حال تست…" else "تست اتصال") }
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
+                )
+            },
+        ) { padding ->
+            val f = form
+            if (f == null) {
+                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Appear(0) {
+                        SettingsSection(
+                            title = "سرویس ترجمه",
+                            subtitle = "کلید و آدرس از فروشنده یا پروکسی شماست. اگر خالی بماند یا کار نکند، ترجمهٔ دستی با هوش مصنوعی فعال می‌شود.",
+                        ) {
+                            AppField(
+                                value = f.baseUrl,
+                                onValueChange = { form = f.copy(baseUrl = it) },
+                                label = "Base URL (مثلاً https://example.ir/v1)",
+                                singleLine = true,
+                                textStyle = Ltr,
+                            )
 
-                testResult?.let { Text(it, style = TextStyle(textDirection = TextDirection.Ltr)) }
+                            Text("فرمت API", style = MaterialTheme.typography.labelLarge)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = f.apiFormat == ApiFormat.OPENAI,
+                                    onClick = { form = f.copy(apiFormat = ApiFormat.OPENAI) },
+                                    label = { Text("OpenAI-compatible") },
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                FilterChip(
+                                    selected = f.apiFormat == ApiFormat.ANTHROPIC,
+                                    onClick = { form = f.copy(apiFormat = ApiFormat.ANTHROPIC) },
+                                    label = { Text("Anthropic-compatible") },
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                            }
+
+                            AppField(
+                                value = f.apiKey,
+                                onValueChange = { form = f.copy(apiKey = it) },
+                                label = "کلید API",
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                textStyle = Ltr,
+                            )
+                            AppField(
+                                value = f.model,
+                                onValueChange = { form = f.copy(model = it) },
+                                label = "نام مدل",
+                                singleLine = true,
+                                textStyle = Ltr,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AppField(
+                                    value = f.extraHeaderName,
+                                    onValueChange = { form = f.copy(extraHeaderName = it) },
+                                    label = "نام هدر اضافی",
+                                    singleLine = true,
+                                    textStyle = Ltr,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                AppField(
+                                    value = f.extraHeaderValue,
+                                    onValueChange = { form = f.copy(extraHeaderValue = it) },
+                                    label = "مقدار هدر",
+                                    singleLine = true,
+                                    textStyle = Ltr,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+
+                            TonalButton(
+                                text = if (testing) "در حال تست…" else "تست اتصال",
+                                enabled = !testing,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    testing = true
+                                    testResult = null
+                                    scope.launch {
+                                        testResult = runCatching { LlmClient.testConnection(f) }
+                                            .fold(
+                                                onSuccess = { "موفق. پاسخ مدل:\n$it" },
+                                                onFailure = { "خطا:\n${it.message ?: it.javaClass.simpleName}" },
+                                            )
+                                        testing = false
+                                    }
+                                },
+                            )
+                            testResult?.let {
+                                Text(
+                                    it,
+                                    style = TextStyle(textDirection = TextDirection.Ltr),
+                                    modifier = Modifier.animateContentSize(),
+                                )
+                            }
+                        }
+                    }
+
+                    Appear(1) {
+                        SettingsSection(title = "پرامپت ترجمه") {
+                            AppField(
+                                value = f.translationPrompt,
+                                onValueChange = { form = f.copy(translationPrompt = it) },
+                                label = "پرامپت ترجمه",
+                                minLines = 4,
+                            )
+                            OutlinedButton(
+                                onClick = { form = f.copy(translationPrompt = DEFAULT_PROMPT) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                            ) { Text("بازگردانی پرامپت پیش‌فرض") }
+                        }
+                    }
+
+                    Appear(2) {
+                        SettingsSection(title = "کپشن و امضا") {
+                            AppField(
+                                value = f.postSignature,
+                                onValueChange = { form = f.copy(postSignature = it) },
+                                label = "امضای پیش‌فرض کانال (لینک کانال، لینک جوین و…)",
+                                supportingText = "در انتهای هر پست می‌آید و در صفحهٔ پیش‌نمایش برای همان پست قابل ویرایش است. خالی = چیزی اضافه نمی‌شود.",
+                                minLines = 2,
+                                textStyle = TextStyle(textDirection = TextDirection.Content),
+                            )
+                            SwitchRow("افزودن لینک اصلی توییت به کپشن", f.appendOriginalUrl) {
+                                form = f.copy(appendOriginalUrl = it)
+                            }
+                            AppField(
+                                value = limitText,
+                                onValueChange = { text -> limitText = text.filter { it.isDigit() }.take(5) },
+                                label = "حد طول کپشن (نویسه)",
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            )
+                        }
+                    }
+
+                    Appear(3) {
+                        SettingsSection(title = "کارت و ارسال") {
+                            SwitchRow("کارت تیره", f.darkCard) { form = f.copy(darkCard = it) }
+                            SwitchRow("ارسال عکس‌های توییت جداگانه", f.sendPhotosSeparately) {
+                                form = f.copy(sendPhotosSeparately = it)
+                            }
+                            AppField(
+                                value = f.preferredPackage,
+                                onValueChange = { form = f.copy(preferredPackage = it) },
+                                label = "نام پکیج ترجیحی برای ایتا (خالی = انتخاب‌گر)",
+                                singleLine = true,
+                                textStyle = Ltr,
+                            )
+                        }
+                    }
+
+                    Appear(4) {
+                        GradientButton(
+                            text = "ذخیره",
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                val limit = limitText.toIntOrNull()?.coerceIn(100, 4096) ?: 1000
+                                settings.save(f.copy(captionLimit = limit))
+                                limitText = limit.toString()
+                                Toast.makeText(context, "ذخیره شد", Toast.LENGTH_SHORT).show()
+                            },
+                        )
+                    }
+
+                    // Keeps the last field clear of the navigation bar when scrolled to the end.
+                    Box(Modifier.padding(bottom = 16.dp))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HorizontalSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+private fun SettingsSection(
+    title: String,
+    subtitle: String? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    SoftCard {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        if (subtitle != null) {
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        content()
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+        ) {
+            Text(label, modifier = Modifier.weight(1f))
+            Switch(checked = checked, onCheckedChange = onChange)
+        }
     }
 }

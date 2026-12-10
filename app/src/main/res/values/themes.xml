@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        The window is translucent so that, when the app is opened from a share sheet and the
+        manual-translation panel is shown, the app the tweet was shared from stays visible
+        behind the bottom panel. Compose paints its own opaque background on every other screen.
+    -->
+    <style name="Theme.Faramarzyar" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

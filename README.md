@@ -31,13 +31,11 @@ The release signing key (`app/release.jks`) and its password are **intentionally
 - Settings also include: card theme (light/dark), preferred share package (empty = chooser), caption length limit (default 1000), "send photos separately", and "append original tweet URL to caption" (off by default).
 - **Post signature** (channel signature, join link, etc.): free multi-line text added at the very end of the Eitaa caption, after the optional tweet URL. Empty = nothing is added. It counts toward the caption length limit.
 
-## Manual translation (no API key)
+## Share flow and manual translation
 
-If the base URL, API key or model is not set in Settings (and the tweet is not already Persian), the app switches to manual mode instead of failing:
-
-1. A ready-made prompt is copied to the clipboard as soon as the tweet is shared.
-2. **ارسال به هوش مصنوعی** opens the share sheet so you can send the prompt to any AI chat app.
-3. Copy the AI's answer and return to the app. If the answer has the requested format it is picked up automatically from the clipboard (Android only allows reading it while the app is in the foreground) and the card is built as usual. Otherwise paste it into the text box.
+- **Key works:** after sharing a tweet a full waiting page (animated, with a 3-step tracker) is shown, then the preview.
+- **No key, or the key does not work** (empty settings, bad key, quota, network): instead of an app page, a **bottom panel opens over the app the tweet was shared from**. It only has one button, **ارسال دستی به هوش مصنوعی**. A ready-made prompt is already on the clipboard; the button opens the Android share sheet so you can send it to any AI chat app.
+- Copy the AI's answer and come back. If it has the requested format it is picked up from the clipboard automatically (Android only allows reading it while the app is in the foreground) and the flow continues with the card and preview. A plain answer without markers is also accepted right after you pressed the button when only one part is expected.
 
 Answer format requested from the AI (only the sections that need translation are requested):
 
@@ -48,7 +46,9 @@ Answer format requested from the AI (only the sections that need translation are
 <Persian translation of the quoted tweet>
 ```
 
-Automatic pickup requires the markers. An explicit paste (button or text box + «ادامه») also accepts a plain answer when only one section is expected.
+## Preview screen
+
+Under the card: **ترجمه فارسی**, an optional separate **توضیح** (your own note), and **امضای کانال** (prefilled from Settings, editable for this post only). The Eitaa post is built as translation, note, optional tweet URL, signature (always last) and counted against the caption limit.
 
 ## Build
 
