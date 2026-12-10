@@ -4,10 +4,13 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Parcelable
 import androidx.core.content.FileProvider
+import ir.sheibah.tweettranslateshare.MainActivity
 import java.io.File
 
 object ShareHelper {
@@ -18,6 +21,38 @@ object ShareHelper {
     fun copyToClipboard(context: Context, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("translation", text))
+    }
+
+    /**
+     * Clipboard text, or null when empty or unreadable. Android only lets an app read the
+     * clipboard while it has window focus.
+     */
+    fun readClipboard(context: Context): String? = try {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = clipboard.primaryClip
+        if (clip == null || clip.itemCount == 0) {
+            null
+        } else {
+            clip.getItemAt(0).coerceToText(context)?.toString()?.takeIf { it.isNotBlank() }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Opens the share sheet with the prompt as text, so the user picks any AI chat app. */
+    fun sendToAi(activity: Activity, prompt: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, prompt)
+        }
+        val chooser = Intent.createChooser(intent, "ارسال به هوش مصنوعی").apply {
+            // This app is itself a text share target; do not offer it to itself.
+            putExtra(
+                Intent.EXTRA_EXCLUDE_COMPONENTS,
+                arrayOf<Parcelable>(ComponentName(activity, MainActivity::class.java)),
+            )
+        }
+        activity.startActivity(chooser)
     }
 
     /**

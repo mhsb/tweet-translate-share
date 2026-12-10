@@ -30,6 +30,25 @@ The release signing key (`app/release.jks`) and its password are **intentionally
 - The translation prompt is editable. Default: translate to natural Persian, keep @mentions, #hashtags, URLs, numbers and names, output only the translation.
 - Settings also include: card theme (light/dark), preferred share package (empty = chooser), caption length limit (default 1000), "send photos separately", and "append original tweet URL to caption" (off by default).
 
+## Manual translation (no API key)
+
+If the base URL, API key or model is not set in Settings (and the tweet is not already Persian), the app switches to manual mode instead of failing:
+
+1. A ready-made prompt is copied to the clipboard as soon as the tweet is shared.
+2. **ارسال به هوش مصنوعی** opens the share sheet so you can send the prompt to any AI chat app.
+3. Copy the AI's answer and return to the app. If the answer has the requested format it is picked up automatically from the clipboard (Android only allows reading it while the app is in the foreground) and the card is built as usual. Otherwise paste it into the text box.
+
+Answer format requested from the AI (only the sections that need translation are requested):
+
+```
+[[TWEET]]
+<Persian translation of the tweet>
+[[QUOTE]]
+<Persian translation of the quoted tweet>
+```
+
+Automatic pickup requires the markers. An explicit paste (button or text box + «ادامه») also accepts a plain answer when only one section is expected.
+
 ## Build
 
 Requirements: JDK 17, Android SDK (API 35), Gradle 8.9. Or open the folder in Android Studio and let it create the Gradle wrapper.

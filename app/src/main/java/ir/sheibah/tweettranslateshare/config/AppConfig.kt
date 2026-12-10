@@ -31,6 +31,10 @@ data class AppConfig(
     val sendPhotosSeparately: Boolean = false,
     val appendOriginalUrl: Boolean = false,
 ) {
+    /** False when automatic translation cannot run, so the manual (copy/paste) mode is used. */
+    val canTranslate: Boolean
+        get() = baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank()
+
     // Never print the API key (logs, debugger, crash reports).
     override fun toString(): String =
         "AppConfig(baseUrl=$baseUrl, apiFormat=$apiFormat, model=$model, apiKey=${if (apiKey.isEmpty()) "<empty>" else "<hidden>"})"

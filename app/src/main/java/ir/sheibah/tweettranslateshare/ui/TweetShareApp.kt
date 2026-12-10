@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -103,6 +105,11 @@ fun HomeScreen(vm: ShareViewModel, onOpenSettings: () -> Unit) {
                 is ShareUiState.Error -> ErrorContent(
                     message = s.message,
                     onRetry = vm::retry,
+                    onBack = vm::reset,
+                )
+                is ShareUiState.AwaitingManual -> ManualContent(
+                    state = s,
+                    onSubmit = vm::submitManual,
                     onBack = vm::reset,
                 )
                 is ShareUiState.Preview -> PreviewContent(
@@ -164,6 +171,120 @@ private fun ErrorContent(message: String, onRetry: () -> Unit, onBack: () -> Uni
         )
         Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("تلاش دوباره") }
         TextButton(onClick = onBack) { Text("بازگشت") }
+    }
+}
+
+/** Manual translation (no API key): prompt on the clipboard, send it to any AI, paste the answer back. */
+@Composable
+private fun ManualContent(
+    state: ShareUiState.AwaitingManual,
+    onSubmit: (raw: String, auto: Boolean) -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    var answer by rememberSaveable { mutableStateOf("") }
+
+    // Android lets an app read the clipboard only while it has focus, so check every time the
+    // app gets focus again (the user returns from the AI app after copying the answer). An answer
+    // in the exact format continues the flow by itself; the prompt itself and anything else is ignored.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused, state.prompt) {
+        if (!focused) return@LaunchedEffect
+        val clip = ShareHelper.readClipboard(context) ?: return@LaunchedEffect
+        if (clip.trim() != state.prompt.trim()) onSubmit(clip, true)
+    }
+
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+        item {
+            Text(
+                "کلید API تنظیم نشده؛ ترجمه دستی است.",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        item {
+            Text(
+                "۱. پرامپت آماده در کلیپ‌بورد کپی شد.\n" +
+                    "۲. «ارسال به هوش مصنوعی» را بزنید و برنامهٔ هوش مصنوعی دلخواه را انتخاب کنید.\n" +
+                    "۳. پاسخ را کپی کنید و به این برنامه برگردید. اگر قالب پاسخ درست باشد، خودکار ادامه می‌یابد؛ " +
+                    "وگرنه آن را در کادر زیر بچسبانید.",
+            )
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("@${state.tweet.handle}", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = state.tweet.text,
+                        maxLines = 6,
+                        style = TextStyle(textDirection = TextDirection.Content, fontSize = 14.sp),
+                    )
+                }
+            }
+        }
+        item {
+            Button(
+                onClick = { ShareHelper.sendToAi(context as android.app.Activity, state.prompt) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("ارسال به هوش مصنوعی")
+            }
+        }
+        item {
+            OutlinedButton(
+                onClick = {
+                    ShareHelper.copyToClipboard(context, state.prompt)
+                    Toast.makeText(context, "پرامپت دوباره کپی شد", Toast.LENGTH_SHORT).show()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("کپی دوبارهٔ پرامپت")
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = answer,
+                onValueChange = {
+                    answer = it
+                    // Pasting a correctly formatted answer here continues by itself.
+                    onSubmit(it, true)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("پاسخ هوش مصنوعی") },
+                textStyle = TextStyle(textDirection = TextDirection.Content, fontSize = 16.sp),
+                minLines = 4,
+            )
+        }
+        state.error?.let { message ->
+            item { Text(message, color = MaterialTheme.colorScheme.error) }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        val clip = ShareHelper.readClipboard(context)
+                        if (clip == null) {
+                            Toast.makeText(context, "کلیپ‌بورد خالی است", Toast.LENGTH_SHORT).show()
+                        } else {
+                            answer = clip
+                            onSubmit(clip, false)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("چسباندن از کلیپ‌بورد")
+                }
+                Button(
+                    onClick = { onSubmit(answer, false) },
+                    enabled = answer.isNotBlank(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("ادامه")
+                }
+            }
+        }
+        item {
+            TextButton(onClick = onBack) { Text("بازگشت") }
+        }
     }
 }
 
