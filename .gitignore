@@ -1,0 +1,10 @@
+local.properties
+build/
+.gradle/
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+# NOTE: app/release.jks is intentionally committed (personal-use signing key). Do not ignore *.jks.
