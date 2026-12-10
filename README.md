@@ -1,2 +1,87 @@
-# tweet-translate-share
-a personal app for a very specific personal need
+# tweet-translate-share (توییت‌مترجم)
+
+Personal-use Android app. Share a tweet from the X/Twitter app → the app builds a tweet card image and a Persian translation → send both to the Eitaa app with Android Share, where you add your commentary and post.
+
+## Workflow
+
+1. In the X app, tap **Share** on a tweet and pick **توییت‌مترجم**.
+2. The app fetches the tweet (public fxtwitter API), translates it through **your** AI provider (configured in Settings), and renders a PNG card (original text, photos, quote tweet; no translation inside the image).
+3. Preview: check/edit the Persian translation, then tap **ارسال به ایتا** (the caption is also copied to the clipboard) or **کپی ترجمه**.
+
+## Install on your phone (no GitHub login needed)
+
+1. Open this link in your phone browser:
+   https://github.com/mhsb/tweet-translate-share/releases/download/latest/tweet-translate-share.apk
+2. Download the APK. If asked, allow **Install unknown apps** for that browser.
+3. Install. Future updates install over the old version (the signing key is fixed).
+4. Open the app, go to **Settings** (⚙), and enter your **Base URL**, **API format**, **API key**, and **model name** from your reseller. Tap **Test connection**.
+
+### Signing key — read this
+
+The release signing key (`app/release.jks`) and its password are **intentionally public** in this repository so that every CI build is signed identically and updates install without uninstalling. This is a **personal-use** key: do not reuse it for anything else, and **do not publish this app on Google Play** (or any store) with it.
+
+## Configuration (all in the app, nothing hardcoded)
+
+- The API key is typed into the app at runtime and stored with `EncryptedSharedPreferences`. It is never in the source, `BuildConfig`, logs, or this repository.
+- Base URL is free text (e.g. `https://example.ir/v1`). Two formats are supported:
+  - **OpenAI-compatible**: `POST {base}/chat/completions`, `Authorization: Bearer <key>`.
+  - **Anthropic-compatible**: `POST {base}/messages`, `x-api-key` and `anthropic-version: 2023-06-01`.
+- Optional extra header (name/value) for resellers that need one.
+- The translation prompt is editable. Default: translate to natural Persian, keep @mentions, #hashtags, URLs, numbers and names, output only the translation.
+- Settings also include: card theme (light/dark), preferred share package (empty = chooser), caption length limit (default 1000), "send photos separately", and "append original tweet URL to caption" (off by default).
+
+## Build
+
+Requirements: JDK 17, Android SDK (API 35), Gradle 8.9. Or open the folder in Android Studio and let it create the Gradle wrapper.
+
+```bash
+gradle :app:assembleRelease
+# APK: app/build/outputs/apk/release/app-release.apk
+```
+
+CI (`.github/workflows/build.yml`) runs on every push to `main`:
+- builds the signed release APK (`versionCode` = run number, `versionName` = `1.0.<run_number>`),
+- moves the `latest` tag to the commit, replaces the `latest` pre-release and its `tweet-translate-share.apk` asset (`--clobber`),
+- uploads the APK also as a workflow artifact.
+
+The workflow makes no commits, so it cannot trigger itself in a loop.
+
+### Optional: nicer Persian font on the card
+
+Put a TTF (e.g. Vazir) at `app/src/main/assets/fonts/card.ttf`. If it is missing, the system font is used.
+
+### Tuning the card design
+
+All card sizes and colors are in `app/src/main/java/ir/sheibah/tweettranslateshare/card/CardLayout.kt`. Block layout is in `CardRenderer.kt`.
+
+## Manual test checklist
+
+- [ ] Share a text-only tweet.
+- [ ] Share a tweet with 1 photo and a tweet with 4 photos.
+- [ ] Share a quote tweet (quote is boxed and its translation labeled).
+- [ ] Share a video tweet (only the thumbnail is used, with a play badge).
+- [ ] Share an Arabic/Persian tweet (Persian is not re-translated).
+- [ ] Share a tweet with emoji and mixed RTL/LTR lines.
+- [ ] Check what Eitaa does with image + EXTRA_TEXT (does the caption appear?) and with the clipboard fallback. Then fill in `preferred package` once known.
+- [ ] Send a translation longer than the caption limit: the warning appears and "separate messages" works.
+- [ ] Test connection with a correct key and with a wrong key.
+- [ ] Install build N, then build N+1 from CI, and confirm the update installs without uninstalling.
+
+## Assumptions
+
+- Package name `ir.sheibah.tweettranslateshare` (change `applicationId` and `namespace` in `app/build.gradle.kts` if you prefer another).
+- Eitaa's caption limit is unknown; default 1000 characters is a guess and can be changed in Settings.
+- Persian detection is a heuristic: text with Persian-only letters (پ چ ژ گ ک ی) and few Latin letters is treated as already Persian.
+- Video tweets: only the thumbnail is shared; the video is never downloaded.
+
+---
+
+## فارسی
+
+**توییت‌مترجم** یک برنامه شخصی اندروید است. توییت را در برنامه ایکس «اشتراک‌گذاری» کنید و «توییت‌مترجم» را انتخاب کنید. برنامه تصویر کارت توییت و ترجمه فارسی را می‌سازد و با «ارسال به ایتا» به برنامه ایتا می‌فرستد؛ کپشن هم در کلیپ‌بورد کپی می‌شود.
+
+**نصب:** لینک APK بالا را در مرورگر گوشی باز کنید، فایل را دانلود و نصب کنید (در صورت خواستن، «نصب برنامه‌های ناشناس» را برای مرورگر فعال کنید). به‌روزرسانی‌ها روی نسخه قبلی نصب می‌شوند.
+
+**تنظیمات:** در بخش تنظیمات (⚙) آدرس پایه، فرمت API، کلید API و نام مدل فروشنده‌تان را وارد کنید و «تست اتصال» را بزنید. کلید فقط روی گوشی ذخیره می‌شود و در مخزن کد نیست.
+
+**یادآوری:** کلید امضای این برنامه عمومی است و فقط برای استفاده شخصی است؛ آن را در گوگل‌پلی یا هیچ فروشگاه دیگری منتشر نکنید.

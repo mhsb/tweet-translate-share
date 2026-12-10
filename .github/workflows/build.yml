@@ -1,0 +1,68 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build signed release APK
+        # versionCode = GITHUB_RUN_NUMBER, versionName = 1.0.<run_number> (see app/build.gradle.kts)
+        run: gradle :app:assembleRelease --no-daemon
+
+      - name: Prepare APK
+        run: cp app/build/outputs/apk/release/app-release.apk tweet-translate-share.apk
+
+      - name: Upload workflow artifact (backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tweet-translate-share-${{ github.run_number }}
+          path: tweet-translate-share.apk
+
+      - name: Publish GitHub release "latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Commit: ${GITHUB_SHA}
+          Build number: ${GITHUB_RUN_NUMBER}
+          Version: 1.0.${GITHUB_RUN_NUMBER}"
+
+          # Move the fixed tag "latest" to this commit.
+          git tag -f latest "$GITHUB_SHA"
+          git push -f origin refs/tags/latest
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest --notes "$NOTES" --prerelease
+          else
+            gh release create latest --prerelease --title "latest" --notes "$NOTES"
+          fi
+
+          # --clobber replaces the old asset with the same name (this is the "delete old asset" step).
+          gh release upload latest tweet-translate-share.apk --clobber
