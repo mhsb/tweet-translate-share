@@ -31,11 +31,13 @@ The release signing key (`app/release.jks`) and its password are **intentionally
 - Settings also include: card theme (light/dark), preferred share package (empty = chooser), caption length limit (default 1000), "send photos separately", and "append original tweet URL to caption" (off by default).
 - **Post signature** (channel signature, join link, etc.): free multi-line text added at the very end of the Eitaa caption, after the optional tweet URL. Empty = nothing is added. It counts toward the caption length limit.
 
-## Share flow and manual translation
+## Share flow
 
-- **Key works:** after sharing a tweet a full waiting page (animated, with a 3-step tracker) is shown, then the preview.
-- **No key, or the key does not work** (empty settings, bad key, quota, network): instead of an app page, a **bottom panel opens over the app the tweet was shared from**. It only has one button, **ارسال دستی به هوش مصنوعی**. A ready-made prompt is already on the clipboard; the button opens the Android share sheet so you can send it to any AI chat app.
-- Copy the AI's answer and come back. If it has the requested format it is picked up from the clipboard automatically (Android only allows reading it while the app is in the foreground) and the flow continues with the card and preview. A plain answer without markers is also accepted right after you pressed the button when only one part is expected.
+The share target is an **invisible 1x1 window** (`ShareReceiverActivity`), so the app the tweet was shared from stays visible and usable. The main app window itself is fully opaque.
+
+- **Quick mode (default, Settings → حالت سرعتی):** with a working key everything runs in the background. One notification is shown and **replaced at every step** (fetching, translating, rendering), and at the end only the Android share sheet for Eitaa opens (card plus caption, with your default channel signature). The app asks for the notification permission once (Android 13+); without it the flow still works, just silently. If the share sheet cannot open at that moment (you left the app), a "card is ready" notification is shown; tap it to open the share sheet.
+- **Quick mode off:** a full waiting page, then the preview screen where you can edit the translation, add a note and change the signature.
+- **No key, or the key does not work** (empty settings, bad key, quota, network): a **bottom panel opens over the app the tweet was shared from**. It only has one button, **ارسال دستی به هوش مصنوعی**. A ready-made prompt is already on the clipboard; the button opens the Android share sheet so you can send it to any AI chat app. Copy the answer and come back: if it has the requested format it is picked up from the clipboard automatically (Android only allows reading it while the panel is in the foreground), and the flow continues (quick mode: notifications and the share sheet; otherwise the preview). A plain answer without markers is also accepted right after you pressed the button when only one part is expected.
 
 Answer format requested from the AI (only the sections that need translation are requested):
 
@@ -48,7 +50,7 @@ Answer format requested from the AI (only the sections that need translation are
 
 ## Preview screen
 
-Under the card: **ترجمه فارسی**, an optional separate **توضیح** (your own note), and **امضای کانال** (prefilled from Settings, editable for this post only). The Eitaa post is built as translation, note, optional tweet URL, signature (always last) and counted against the caption limit.
+Under the card: **ترجمه فارسی**, an optional separate **توضیح** (your own note), and **امضای کانال** (prefilled from Settings, editable for this post only). The Eitaa post is built as translation, note, optional tweet URL, signature (always last) and counted against the caption limit. In quick mode there is no preview, so no note is added and the default signature is used.
 
 ## Build
 

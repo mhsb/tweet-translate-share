@@ -92,7 +92,7 @@ import kotlinx.coroutines.withContext
  *  - Everything else is a full screen: home flow or settings.
  */
 @Composable
-fun TweetShareApp(vm: ShareViewModel, onDismissPanel: () -> Unit) {
+fun TweetShareApp(vm: ShareViewModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val state by vm.state.collectAsState()
 
@@ -104,9 +104,9 @@ fun TweetShareApp(vm: ShareViewModel, onDismissPanel: () -> Unit) {
         if (state.isPanel && !showSettings) {
             PanelHost(
                 state = state,
-                fromShare = vm.fromShare,
+                transparentBackdrop = false,
                 onSubmit = vm::submitManual,
-                onDismiss = onDismissPanel,
+                onDismiss = vm::reset,
             )
         } else {
             AnimatedContent(
@@ -347,19 +347,20 @@ private fun ErrorContent(message: String, onRetry: () -> Unit, onBack: () -> Uni
 }
 
 /**
- * Manual translation as a bottom panel. When opened from a share sheet the activity window is
- * transparent, so the panel floats over the app the tweet was shared from.
+ * Manual translation as a bottom panel. In the invisible share receiver ([transparentBackdrop])
+ * the panel floats over the app the tweet was shared from.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PanelHost(
+fun PanelHost(
     state: ShareUiState,
-    fromShare: Boolean,
+    transparentBackdrop: Boolean,
     onSubmit: (raw: String, auto: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // Opened from the launcher: nothing behind us to show, so paint the normal backdrop.
-    if (!fromShare) AppBackground()
+    // The invisible share receiver has the sharing app behind it and keeps the backdrop transparent;
+    // inside the main app the normal opaque backdrop is painted.
+    if (!transparentBackdrop) AppBackground()
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(

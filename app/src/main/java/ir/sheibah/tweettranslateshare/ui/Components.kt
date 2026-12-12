@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,14 +82,19 @@ fun Context.findActivity(): Activity? {
     return null
 }
 
-/** Soft gradient backdrop used behind every full screen. */
+/** Opaque backdrop for every full screen: a solid base with a soft tint on top (never see-through). */
 @Composable
 fun AppBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit = {}) {
     val c = MaterialTheme.colorScheme
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(c.background, c.primaryContainer.copy(alpha = 0.32f), c.background))),
+            .background(c.background)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, c.primaryContainer.copy(alpha = 0.32f), Color.Transparent),
+                ),
+            ),
         content = content,
     )
 }

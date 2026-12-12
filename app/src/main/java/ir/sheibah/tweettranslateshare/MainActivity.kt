@@ -22,16 +22,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             TweetShareTheme {
-                TweetShareApp(vm, onDismissPanel = ::dismissPanel)
+                TweetShareApp(vm)
             }
         }
-    }
-
-    /** The bottom panel was swiped away or backed out of: close the app if it was opened by a share. */
-    private fun dismissPanel() {
-        val wasShare = vm.fromShare
-        vm.reset()
-        if (wasShare) finish()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -40,11 +33,10 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
-    /** Share target: X/Twitter sends the tweet link as EXTRA_TEXT. */
+    /** Hand-over from [ShareReceiverActivity] (or a notification): the tweet link arrives as EXTRA_TEXT. */
     private fun handleIntent(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        vm.fromShare = true
         vm.submit(text)
     }
 }

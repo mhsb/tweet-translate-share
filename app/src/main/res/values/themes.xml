@@ -1,15 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!--
-        The window is translucent so that, when the app is opened from a share sheet and the
-        manual-translation panel is shown, the app the tweet was shared from stays visible
-        behind the bottom panel. Compose paints its own opaque background on every other screen.
-    -->
+    <!-- Main app window: fully opaque (Compose paints everything on top of this). -->
     <style name="Theme.Faramarzyar" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowBackground">@color/window_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!--
+        Share receiver: an invisible, 1x1 px floating window. It only hosts the bottom panel
+        (manual translation) and launches the final share sheet, so the app the tweet was shared
+        from stays visible and touchable underneath.
+    -->
+    <style name="Theme.Faramarzyar.Receiver" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowShowWallpaper">false</item>
     </style>
 </resources>
