@@ -67,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -279,6 +280,7 @@ private fun ItemRow(
     val fill by animateColorAsState(
         if (item.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, label = "fill",
     )
+    val tickAlpha by animateFloatAsState(if (item.checked) 1f else 0f, label = "tick")
     val textColor by animateColorAsState(
         if (item.checked) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface, label = "txt",
     )
@@ -292,9 +294,10 @@ private fun ItemRow(
                     .border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                AnimatedVisibility(visible = item.checked) {
-                    Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                }
+                Icon(
+                    Icons.Filled.Check, null, Modifier.size(16.dp).alpha(tickAlpha),
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                )
             }
         }
         Spacer(Modifier.width(6.dp))
