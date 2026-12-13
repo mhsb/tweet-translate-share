@@ -21,10 +21,10 @@ object ManualTranslation {
     /** Appears in every prompt; used to recognise the prompt itself on the clipboard. */
     const val SENTINEL = "Reply in exactly this format"
 
-    private val MARKER = Regex("""\[\[\s*(TWEET|QUOTE|PARENT)\s*]]""", RegexOption.IGNORE_CASE)
+    private val MARKER = Regex("""\[\[\s*(TWEET|QUOTE|PARENT|AUTHOR)\s*]]""", RegexOption.IGNORE_CASE)
 
     /** [main] / [quote] / [parent] are null for sections that were not requested. */
-    data class Parsed(val main: String?, val quote: String?, val parent: String? = null)
+    data class Parsed(val main: String?, val quote: String?, val parent: String? = null, val author: String? = null)
 
     private fun who(t: TweetData): String =
         if (t.authorName.isNotBlank()) "${t.authorName} (@${t.handle})" else "@${t.handle}"
@@ -42,6 +42,7 @@ object ManualTranslation {
         sb.append(instruction.ifBlank { DEFAULT_PROMPT }.trim()).append("\n\n")
         sb.append("$SENTINEL, with nothing before or after it (no greeting, no explanation, no notes). ")
         sb.append("Keep the marker lines exactly as written:\n\n")
+        sb.append("[[AUTHOR]]\n<the tweet author's name written in Persian script (transliteration); do not include the @handle>\n")
         if (needParent) sb.append("[[PARENT]]\n<Persian translation of the tweet that is being replied to>\n")
         if (needMain) sb.append("[[TWEET]]\n<Persian translation of the tweet>\n")
         if (needQuote) sb.append("[[QUOTE]]\n<Persian translation of the quoted tweet>\n")
@@ -101,6 +102,7 @@ object ManualTranslation {
         var main: String? = null
         var quote: String? = null
         var parent: String? = null
+        var author: String? = null
         for ((i, m) in matches.withIndex()) {
             val end = if (i + 1 < matches.size) matches[i + 1].range.first else cleaned.length
             val body = clean(cleaned.substring(m.range.last + 1, end))
@@ -108,6 +110,7 @@ object ManualTranslation {
             when (m.groupValues[1].uppercase()) {
                 "TWEET" -> if (main == null) main = body
                 "QUOTE" -> if (quote == null) quote = body
+                "AUTHOR" -> if (author == null) author = body.lineSequence().firstOrNull()?.trim()
                 else -> if (parent == null) parent = body
             }
         }
@@ -118,6 +121,7 @@ object ManualTranslation {
             if (needMain) main else null,
             if (needQuote) quote else null,
             if (needParent) parent else null,
+            author,
         )
     }
 

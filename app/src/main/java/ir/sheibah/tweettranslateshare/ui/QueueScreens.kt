@@ -5,7 +5,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
@@ -309,7 +309,7 @@ private fun SwipeRow(
         SwipeHint(offset = offset, threshold = threshold, inArchive = inArchive, modifier = Modifier.matchParentSize())
         Box(
             modifier = Modifier
-                .offset { IntOffset(offset.roundToInt(), 0) }
+                .absoluteOffset { IntOffset(offset.roundToInt(), 0) }
                 .draggable(
                     orientation = Orientation.Horizontal,
                     state = rememberDraggableState { delta -> offset += delta },
@@ -430,7 +430,7 @@ private fun QueueCard(item: QueueItem, vm: ShareViewModel) {
             val quote = if (item.needQuote) item.trQuote else tweet.quote?.text.orEmpty()
             val parent = if (item.needParent) item.trParent else tweet.parent?.text.orEmpty()
             Text(
-                text = composeTranslation(tweet, main, quote, parent),
+                text = composeTranslation(tweet, main, quote, parent, item.trAuthor, item.trParentAuthor),
                 style = TextStyle(fontSize = 16.sp, textDirection = TextDirection.Content),
                 maxLines = 5,
                 overflow = TextOverflow.Ellipsis,

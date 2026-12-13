@@ -134,7 +134,8 @@ class ShareEngine private constructor(private val app: Application) {
             val quoteText = tweet.quote?.text.orEmpty()
             val quote = if (current.needQuote) parsed.quote.orEmpty() else quoteText
             val parent = if (current.needParent) parsed.parent.orEmpty() else tweet.parent?.text.orEmpty()
-            finish(tweet, current.config, main, quote, parent)
+            val author = parsed.author.orEmpty().substringBefore('(').substringBefore('@').trim()
+            finish(tweet, current.config, main, quote, parent, author)
         }
     }
 
@@ -214,9 +215,9 @@ class ShareEngine private constructor(private val app: Application) {
     }
 
     /** Shared tail of all paths: build the caption text, render the card, show the preview. */
-    private suspend fun finish(tweet: TweetData, config: AppConfig, mainTranslation: String, quoteTranslation: String, parentTranslation: String) {
+    private suspend fun finish(tweet: TweetData, config: AppConfig, mainTranslation: String, quoteTranslation: String, parentTranslation: String, author: String = "") {
         emit(ShareUiState.Loading(Step.RENDERING))
-        emit(buildPreview(tweet, config, mainTranslation, quoteTranslation, parentTranslation, queueId = null))
+        emit(buildPreview(tweet, config, mainTranslation, quoteTranslation, parentTranslation, queueId = null, author = author))
     }
 
     private suspend fun buildPreview(
@@ -226,8 +227,10 @@ class ShareEngine private constructor(private val app: Application) {
         quoteTranslation: String,
         parentTranslation: String,
         queueId: String?,
+        author: String = "",
+        parentAuthor: String = "",
     ): ShareUiState.Preview {
-        val translation = composeTranslation(tweet, mainTranslation, quoteTranslation, parentTranslation)
+        val translation = composeTranslation(tweet, mainTranslation, quoteTranslation, parentTranslation, author, parentAuthor)
         val rendered = renderer.render(tweet, config.darkCard, ShareHelper.shareDir(app))
         return ShareUiState.Preview(
             tweet = tweet,
@@ -248,7 +251,7 @@ class ShareEngine private constructor(private val app: Application) {
         val main = if (item.needMain) item.trMain else tweet.text
         val quote = if (item.needQuote) item.trQuote else tweet.quote?.text.orEmpty()
         val parent = if (item.needParent) item.trParent else tweet.parent?.text.orEmpty()
-        return buildPreview(tweet, config, main, quote, parent, queueId = item.id)
+        return buildPreview(tweet, config, main, quote, parent, queueId = item.id, author = item.trAuthor, parentAuthor = item.trParentAuthor)
     }
 
     /** Opens a queue item in the full preview screen (to edit the text, add a note...). */
@@ -276,12 +279,18 @@ internal fun composeTranslation(
     mainTranslation: String,
     quoteTranslation: String,
     parentTranslation: String = "",
+    author: String = "",
+    parentAuthor: String = "",
 ): String {
+    fun label(name: String, original: String, handle: String): String =
+        "${name.ifBlank { original.ifBlank { handle } }} (@$handle)"
     val parentBlock = tweet.parent?.takeIf { it.text.isNotBlank() }?.let { parent ->
-        "— در پاسخ به @${parent.handle}:\n$parentTranslation"
+        "— در پاسخ به ${label(parentAuthor, parent.authorName, parent.handle)}:\n$parentTranslation"
     }
+    // The author's name (Persian script when the AI gave it) opens the tweet's own text.
+    val authorLine = label(author, tweet.authorName, tweet.handle)
     val quoteBlock = tweet.quote?.takeIf { it.text.isNotBlank() }?.let { quote ->
         "— نقل‌قول از @${quote.handle}:\n$quoteTranslation"
     }
-    return listOfNotNull(parentBlock, mainTranslation.takeIf { it.isNotBlank() }, quoteBlock).joinToString("\n\n")
+    return listOfNotNull(parentBlock, mainTranslation.takeIf { it.isNotBlank() }?.let { "$authorLine:\n$it" }, quoteBlock).joinToString("\n\n")
 }

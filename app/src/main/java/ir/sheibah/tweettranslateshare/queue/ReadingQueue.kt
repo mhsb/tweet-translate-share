@@ -185,6 +185,8 @@ class ReadingQueue private constructor(private val app: Application) {
                     trMain = if (item.needMain) main else "",
                     trQuote = if (item.needQuote) quote else "",
                     trParent = if (item.needParent) parent else "",
+                    trAuthor = authorName(entry.author),
+                    trParentAuthor = authorName(entry.parentAuthor),
                     message = null,
                 )
             }
@@ -192,6 +194,10 @@ class ReadingQueue private constructor(private val app: Application) {
         if (applied > 0) persist()
         return BatchResult(applied, ids.size)
     }
+
+    /** The AI sometimes repeats the @handle; keep only the name. */
+    private fun authorName(raw: String?): String =
+        raw.orEmpty().substringBefore('(').substringBefore('@').trim()
 
     // ---- background worker ----
 

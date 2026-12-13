@@ -44,6 +44,9 @@ data class QueueItem(
     val trMain: String = "",
     val trQuote: String = "",
     val trParent: String = "",
+    /** The author names in Persian script, as returned by the AI (empty = use the original name). */
+    val trAuthor: String = "",
+    val trParentAuthor: String = "",
     /** Error or reason text shown on the card. */
     val message: String? = null,
     /** Set when the user pressed share for this item. */
