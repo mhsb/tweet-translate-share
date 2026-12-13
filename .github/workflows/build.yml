@@ -3,6 +3,9 @@ name: build
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'inarobegir/**'
+      - '.github/workflows/inarobegir.yml'
   workflow_dispatch:
 
 permissions:

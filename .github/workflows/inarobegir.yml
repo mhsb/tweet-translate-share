@@ -1,0 +1,70 @@
+name: build-inarobegir
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'inarobegir/**'
+      - '.github/workflows/inarobegir.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-inarobegir-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: inarobegir
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build signed release APK
+        run: gradle :app:assembleRelease --no-daemon -PversionCode=${{ github.run_number }}
+
+      - name: Prepare APK
+        run: cp app/build/outputs/apk/release/app-release.apk inarobegir.apk
+
+      - name: Upload workflow artifact (backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: inarobegir-${{ github.run_number }}
+          path: inarobegir/inarobegir.apk
+
+      - name: Publish GitHub release "inarobegir-latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Commit: ${GITHUB_SHA}
+          Build number: ${GITHUB_RUN_NUMBER}
+          Version: 1.0.${GITHUB_RUN_NUMBER}"
+
+          git tag -f inarobegir-latest "$GITHUB_SHA"
+          git push -f origin refs/tags/inarobegir-latest
+
+          if gh release view inarobegir-latest >/dev/null 2>&1; then
+            gh release edit inarobegir-latest --notes "$NOTES" --prerelease
+          else
+            gh release create inarobegir-latest --prerelease --title "ایناروبگیر (آخرین نسخه)" --notes "$NOTES"
+          fi
+          gh release upload inarobegir-latest inarobegir.apk --clobber
