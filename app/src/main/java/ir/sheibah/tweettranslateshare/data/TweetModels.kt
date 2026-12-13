@@ -1,6 +1,7 @@
 package ir.sheibah.tweettranslateshare.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 // ---- Raw fxtwitter API shapes (https://api.fxtwitter.com/status/<id>) ----
 
@@ -21,6 +22,14 @@ data class FxTweet(
     val author: FxAuthor? = null,
     val media: FxMedia? = null,
     val quote: FxTweet? = null,
+    // Shapes of these differ between API versions, so they are read defensively.
+    val replying_to: JsonElement? = null,
+    val replying_to_status: JsonElement? = null,
+    val replies: JsonElement? = null,
+    val retweets: JsonElement? = null,
+    val likes: JsonElement? = null,
+    val views: JsonElement? = null,
+    val bookmarks: JsonElement? = null,
 )
 
 @Serializable
@@ -28,6 +37,8 @@ data class FxAuthor(
     val name: String = "",
     val screen_name: String = "",
     val avatar_url: String? = null,
+    val verification: JsonElement? = null,
+    val verified: JsonElement? = null,
 )
 
 @Serializable
@@ -58,4 +69,15 @@ data class TweetData(
     /** Thumbnail of a video tweet. Only the thumbnail is used, never the video. */
     val videoThumbUrl: String?,
     val quote: TweetData?,
+    val verified: Boolean = false,
+    val replies: Long? = null,
+    val reposts: Long? = null,
+    val likes: Long? = null,
+    val views: Long? = null,
+    val bookmarks: Long? = null,
+    /** Who this tweet replies to, when it is a reply. */
+    val replyToHandle: String? = null,
+    val replyToId: String? = null,
+    /** The tweet this one replies to (one level only). Null when it is not a reply or could not be fetched. */
+    val parent: TweetData? = null,
 )

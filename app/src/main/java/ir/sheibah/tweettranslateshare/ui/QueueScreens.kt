@@ -1,6 +1,21 @@
 package ir.sheibah.tweettranslateshare.ui
 
 import android.widget.Toast
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -41,11 +56,8 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -192,7 +204,7 @@ private fun QueueHeader(queue: ReadingQueue, items: List<QueueItem>, onTranslate
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (items.isNotEmpty()) {
             Text(
-                "برای بایگانی به راست و برای حذف به چپ بکشید.",
+                "کارت را به راست بکشید تا بایگانی شود و به چپ بکشید تا حذف شود.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -255,9 +267,11 @@ private fun ItemList(
 
 /**
  * Swipe to the right: archive (or restore, inside the archive). Swipe to the left: delete.
- * The layout is RTL, so a physical right swipe is EndToStart. Both can be undone from the snackbar.
+ * The drag is tracked in physical pixels, so "right" and "left" do not depend on the RTL layout.
+ * The action's icon and title appear under the card from the first pixel of the drag, grow and
+ * change colour once the threshold is passed (releasing then performs the action).
+ * Both actions can be undone from the snackbar.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SwipeRow(
     item: QueueItem,
@@ -267,16 +281,17 @@ private fun SwipeRow(
     scope: CoroutineScope,
     modifier: Modifier,
 ) {
-    val state = rememberSwipeToDismissBoxState()
-    LaunchedEffect(state.currentValue) {
-        val value = state.currentValue
-        if (value == SwipeToDismissBoxValue.Settled) return@LaunchedEffect
-        val archiveSide = value == SwipeToDismissBoxValue.EndToStart
+    var offset by remember { mutableFloatStateOf(0f) }
+    var width by remember { mutableFloatStateOf(1f) }
+    val rowScope = rememberCoroutineScope()
+    val threshold = width * 0.3f
+
+    fun perform(archiveSide: Boolean) {
         val old = when {
             archiveSide && inArchive -> vm.queue.restore(item.id)
             archiveSide -> vm.queue.archive(item.id)
             else -> vm.queue.delete(item.id)
-        } ?: return@LaunchedEffect
+        } ?: return
         val message = when {
             archiveSide && inArchive -> "به صف برگشت"
             archiveSide -> "به بایگانی رفت"
@@ -285,69 +300,87 @@ private fun SwipeRow(
         // Launched on the screen's scope: this row leaves the list and its own scope ends with it.
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            val result = snackbar.showSnackbar(
-                message = message,
-                actionLabel = "واگرد",
-                duration = SnackbarDuration.Short,
-            )
+            val result = snackbar.showSnackbar(message = message, actionLabel = "واگرد", duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) vm.queue.reinsert(old)
         }
     }
 
-    SwipeToDismissBox(
-        state = state,
-        modifier = modifier,
-        backgroundContent = { SwipeBackground(state.dismissDirection, inArchive) },
-    ) {
-        QueueCard(item = item, vm = vm)
+    Box(modifier = modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }) {
+        SwipeHint(offset = offset, threshold = threshold, inArchive = inArchive, modifier = Modifier.matchParentSize())
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(offset.roundToInt(), 0) }
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    state = rememberDraggableState { delta -> offset += delta },
+                    onDragStopped = { velocity ->
+                        val commitRight = offset > threshold || (offset > 0f && velocity > 2500f)
+                        val commitLeft = offset < -threshold || (offset < 0f && velocity < -2500f)
+                        when {
+                            commitRight || commitLeft -> {
+                                animate(offset, if (commitRight) width else -width, animationSpec = tween(160)) { v, _ -> offset = v }
+                                perform(archiveSide = commitRight)
+                                // If the action did not remove the row, bring it back.
+                                animate(offset, 0f, animationSpec = tween(200)) { v, _ -> offset = v }
+                            }
+                            else -> animate(offset, 0f, animationSpec = tween(200)) { v, _ -> offset = v }
+                        }
+                    },
+                ),
+        ) {
+            QueueCard(item = item, vm = vm)
+        }
     }
 }
 
 @Composable
-private fun SwipeBackground(direction: SwipeToDismissBoxValue, inArchive: Boolean) {
+private fun SwipeHint(offset: Float, threshold: Float, inArchive: Boolean, modifier: Modifier) {
+    if (offset == 0f) return
     val c = MaterialTheme.colorScheme
-    val archiveSide = direction == SwipeToDismissBoxValue.EndToStart
-    val deleteSide = direction == SwipeToDismissBoxValue.StartToEnd
-    val color by animateColorAsState(
-        targetValue = when {
-            archiveSide -> c.primaryContainer
-            deleteSide -> c.errorContainer
-            else -> Color.Transparent
-        },
-        label = "swipeBackground",
-    )
-    val tint = if (deleteSide) c.onErrorContainer else c.onPrimaryContainer
-    // A right swipe uncovers the left edge, which is the "end" side in an RTL layout.
-    val align = if (archiveSide) Alignment.CenterEnd else Alignment.CenterStart
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(24.dp))
-            .background(color)
-            .padding(horizontal = 24.dp),
-        contentAlignment = align,
-    ) {
-        if (archiveSide || deleteSide) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = when {
-                        deleteSide -> Icons.Filled.Delete
-                        inArchive -> Icons.Filled.Refresh
-                        else -> Icons.Filled.Done
-                    },
-                    contentDescription = null,
-                    tint = tint,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    when {
-                        deleteSide -> "حذف"
-                        inArchive -> "بازگرداندن به صف"
-                        else -> "بایگانی"
-                    },
-                    color = tint,
-                    fontWeight = FontWeight.Bold,
-                )
+    val archiveSide = offset > 0f // swiping right reveals the left edge
+    val progress = (abs(offset) / threshold).coerceIn(0f, 1f)
+    val armed = abs(offset) >= threshold
+    val base = if (archiveSide) c.primaryContainer else c.errorContainer
+    val strong = if (archiveSide) c.primary else c.error
+    val bg = lerp(base.copy(alpha = 0.45f), if (armed) strong.copy(alpha = 0.9f) else base, progress)
+    val fg = if (armed) (if (archiveSide) c.onPrimary else c.onError) else (if (archiveSide) c.onPrimaryContainer else c.onErrorContainer)
+    val label = when {
+        !archiveSide -> "حذف"
+        inArchive -> "بازگرداندن به صف"
+        else -> "بایگانی"
+    }
+    val icon = when {
+        !archiveSide -> Icons.Filled.Delete
+        inArchive -> Icons.Filled.Refresh
+        else -> Icons.Filled.Done
+    }
+    // Absolute left/right placement: layout direction is forced to LTR inside the hint.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(24.dp))
+                .background(bg)
+                .padding(horizontal = 24.dp),
+            contentAlignment = if (archiveSide) Alignment.CenterStart else Alignment.CenterEnd,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.graphicsLayer {
+                    val s = 0.7f + 0.3f * progress
+                    scaleX = s
+                    scaleY = s
+                    alpha = 0.4f + 0.6f * progress
+                },
+            ) {
+                if (!archiveSide) {
+                    Text(label, color = fg, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(8.dp))
+                    Icon(icon, contentDescription = null, tint = fg)
+                } else {
+                    Icon(icon, contentDescription = null, tint = fg)
+                    Spacer(Modifier.width(8.dp))
+                    Text(label, color = fg, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
@@ -395,8 +428,9 @@ private fun QueueCard(item: QueueItem, vm: ShareViewModel) {
         if (item.status == ItemStatus.TRANSLATED && tweet != null) {
             val main = if (item.needMain) item.trMain else tweet.text
             val quote = if (item.needQuote) item.trQuote else tweet.quote?.text.orEmpty()
+            val parent = if (item.needParent) item.trParent else tweet.parent?.text.orEmpty()
             Text(
-                text = composeTranslation(tweet, main, quote),
+                text = composeTranslation(tweet, main, quote, parent),
                 style = TextStyle(fontSize = 16.sp, textDirection = TextDirection.Content),
                 maxLines = 5,
                 overflow = TextOverflow.Ellipsis,

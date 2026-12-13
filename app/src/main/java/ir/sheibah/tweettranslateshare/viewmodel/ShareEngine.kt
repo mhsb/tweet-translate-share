@@ -119,10 +119,11 @@ class ShareEngine private constructor(private val app: Application) {
             needMain = current.needMain,
             needQuote = current.needQuote,
             allowUnmarked = !auto,
+            needParent = current.needParent,
         )
         if (parsed == null) {
             if (!auto) {
-                val markers = ManualTranslation.expectedMarkers(current.needMain, current.needQuote)
+                val markers = ManualTranslation.expectedMarkers(current.needMain, current.needQuote, current.needParent)
                 _state.value = current.copy(error = "قالب پاسخ درست نیست؛ باید بخش‌های $markers در آن باشد.")
             }
             return
@@ -132,7 +133,8 @@ class ShareEngine private constructor(private val app: Application) {
             val main = if (current.needMain) parsed.main.orEmpty() else tweet.text
             val quoteText = tweet.quote?.text.orEmpty()
             val quote = if (current.needQuote) parsed.quote.orEmpty() else quoteText
-            finish(tweet, current.config, main, quote)
+            val parent = if (current.needParent) parsed.parent.orEmpty() else tweet.parent?.text.orEmpty()
+            finish(tweet, current.config, main, quote, parent)
         }
     }
 
@@ -179,38 +181,42 @@ class ShareEngine private constructor(private val app: Application) {
         val needMain = tweet.text.isNotBlank() && !LanguageUtils.isMostlyPersian(tweet.text)
         val quoteText = tweet.quote?.text.orEmpty()
         val needQuote = quoteText.isNotBlank() && !LanguageUtils.isMostlyPersian(quoteText)
+        val parentText = tweet.parent?.text.orEmpty()
+        val needParent = parentText.isNotBlank() && !LanguageUtils.isMostlyPersian(parentText)
 
-        if ((needMain || needQuote) && !config.canTranslate) {
-            enterManual(tweet, config, needMain, needQuote, "کلید یا تنظیمات ترجمهٔ خودکار کامل نیست.")
+        if ((needMain || needQuote || needParent) && !config.canTranslate) {
+            enterManual(tweet, config, needMain, needQuote, needParent, "کلید یا تنظیمات ترجمهٔ خودکار کامل نیست.")
             return
         }
 
         emit(ShareUiState.Loading(Step.TRANSLATING))
         val mainTranslation: String
         val quoteTranslation: String
+        val parentTranslation: String
         try {
             mainTranslation = translateIfNeeded(tweet.text, config)
             quoteTranslation = translateIfNeeded(quoteText, config)
+            parentTranslation = translateIfNeeded(parentText, config)
         } catch (e: AppException) {
             // The key does not work for some reason (bad key, quota, network...): fall back to manual.
             val firstLine = e.message.orEmpty().lineSequence().firstOrNull().orEmpty().take(100)
-            enterManual(tweet, config, needMain, needQuote, "ترجمهٔ خودکار انجام نشد: $firstLine")
+            enterManual(tweet, config, needMain, needQuote, needParent, "ترجمهٔ خودکار انجام نشد: $firstLine")
             return
         }
-        finish(tweet, config, mainTranslation, quoteTranslation)
+        finish(tweet, config, mainTranslation, quoteTranslation, parentTranslation)
     }
 
     /** Copies the prompt to the clipboard and shows the manual panel. */
-    private fun enterManual(tweet: TweetData, config: AppConfig, needMain: Boolean, needQuote: Boolean, reason: String) {
-        val prompt = ManualTranslation.buildPrompt(config.translationPrompt, tweet, needMain, needQuote)
+    private fun enterManual(tweet: TweetData, config: AppConfig, needMain: Boolean, needQuote: Boolean, needParent: Boolean, reason: String) {
+        val prompt = ManualTranslation.buildPrompt(config.translationPrompt, tweet, needMain, needQuote, needParent)
         ShareHelper.copyToClipboard(app, prompt)
-        emit(ShareUiState.AwaitingManual(tweet, prompt, needMain, needQuote, config, reason = reason))
+        emit(ShareUiState.AwaitingManual(tweet, prompt, needMain, needQuote, needParent, config, reason = reason))
     }
 
     /** Shared tail of all paths: build the caption text, render the card, show the preview. */
-    private suspend fun finish(tweet: TweetData, config: AppConfig, mainTranslation: String, quoteTranslation: String) {
+    private suspend fun finish(tweet: TweetData, config: AppConfig, mainTranslation: String, quoteTranslation: String, parentTranslation: String) {
         emit(ShareUiState.Loading(Step.RENDERING))
-        emit(buildPreview(tweet, config, mainTranslation, quoteTranslation, queueId = null))
+        emit(buildPreview(tweet, config, mainTranslation, quoteTranslation, parentTranslation, queueId = null))
     }
 
     private suspend fun buildPreview(
@@ -218,9 +224,10 @@ class ShareEngine private constructor(private val app: Application) {
         config: AppConfig,
         mainTranslation: String,
         quoteTranslation: String,
+        parentTranslation: String,
         queueId: String?,
     ): ShareUiState.Preview {
-        val translation = composeTranslation(tweet, mainTranslation, quoteTranslation)
+        val translation = composeTranslation(tweet, mainTranslation, quoteTranslation, parentTranslation)
         val rendered = renderer.render(tweet, config.darkCard, ShareHelper.shareDir(app))
         return ShareUiState.Preview(
             tweet = tweet,
@@ -240,7 +247,8 @@ class ShareEngine private constructor(private val app: Application) {
         val config = withContext(Dispatchers.IO) { settings.load() }
         val main = if (item.needMain) item.trMain else tweet.text
         val quote = if (item.needQuote) item.trQuote else tweet.quote?.text.orEmpty()
-        return buildPreview(tweet, config, main, quote, queueId = item.id)
+        val parent = if (item.needParent) item.trParent else tweet.parent?.text.orEmpty()
+        return buildPreview(tweet, config, main, quote, parent, queueId = item.id)
     }
 
     /** Opens a queue item in the full preview screen (to edit the text, add a note...). */
@@ -263,9 +271,17 @@ class ShareEngine private constructor(private val app: Application) {
 }
 
 /** Persian text of a post: the translation, then the quoted tweet's translation (if any). */
-internal fun composeTranslation(tweet: TweetData, mainTranslation: String, quoteTranslation: String): String {
+internal fun composeTranslation(
+    tweet: TweetData,
+    mainTranslation: String,
+    quoteTranslation: String,
+    parentTranslation: String = "",
+): String {
+    val parentBlock = tweet.parent?.takeIf { it.text.isNotBlank() }?.let { parent ->
+        "— در پاسخ به @${parent.handle}:\n$parentTranslation"
+    }
     val quoteBlock = tweet.quote?.takeIf { it.text.isNotBlank() }?.let { quote ->
         "— نقل‌قول از @${quote.handle}:\n$quoteTranslation"
     }
-    return listOfNotNull(mainTranslation.takeIf { it.isNotBlank() }, quoteBlock).joinToString("\n\n")
+    return listOfNotNull(parentBlock, mainTranslation.takeIf { it.isNotBlank() }, quoteBlock).joinToString("\n\n")
 }

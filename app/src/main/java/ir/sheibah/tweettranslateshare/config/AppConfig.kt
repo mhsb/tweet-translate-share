@@ -44,8 +44,10 @@ data class AppConfig(
     val appendOriginalUrl: Boolean = false,
     /** Channel signature / join link etc., added at the very end of the Eitaa post (empty = nothing). */
     val postSignature: String = "",
-    /** Default: quick mode. */
-    val mode: ShareMode = ShareMode.QUICK,
+    /** Text put before the optional note («توضیح») in the post, e.g. «پ.ن.». Empty = nothing. */
+    val noteLabel: String = "پ.ن.",
+    /** Default: reading mode. */
+    val mode: ShareMode = ShareMode.READING,
 ) {
     val quickMode: Boolean
         get() = mode == ShareMode.QUICK
@@ -92,9 +94,10 @@ class AppSettings(context: Context) {
         sendPhotosSeparately = prefs.getBoolean(K_SEND_PHOTOS, false),
         appendOriginalUrl = prefs.getBoolean(K_APPEND_URL, false),
         postSignature = prefs.getString(K_SIGNATURE, "").orEmpty(),
-        // The old boolean "quick mode" setting is migrated: true = QUICK, false = NORMAL.
+        noteLabel = prefs.getString(K_NOTE_LABEL, "پ.ن.").orEmpty(),
+        // Reading mode is the default until the user picks another one.
         mode = prefs.getString(K_MODE, null)?.let { name -> ShareMode.entries.firstOrNull { it.name == name } }
-            ?: if (prefs.getBoolean(K_QUICK, true)) ShareMode.QUICK else ShareMode.NORMAL,
+            ?: ShareMode.READING,
     )
 
     fun save(config: AppConfig) {
@@ -111,6 +114,7 @@ class AppSettings(context: Context) {
             putBoolean(K_SEND_PHOTOS, config.sendPhotosSeparately)
             putBoolean(K_APPEND_URL, config.appendOriginalUrl)
             putString(K_SIGNATURE, config.postSignature)
+            putString(K_NOTE_LABEL, config.noteLabel)
             putString(K_MODE, config.mode.name)
         }
         secure.edit { putString(K_API_KEY, config.apiKey) }
@@ -130,7 +134,7 @@ class AppSettings(context: Context) {
         const val K_SEND_PHOTOS = "send_photos_separately"
         const val K_APPEND_URL = "append_url"
         const val K_SIGNATURE = "post_signature"
-        const val K_QUICK = "quick_mode"
+        const val K_NOTE_LABEL = "note_label"
         const val K_MODE = "share_mode"
     }
 }

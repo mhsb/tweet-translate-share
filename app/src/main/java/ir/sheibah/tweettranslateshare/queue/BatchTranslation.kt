@@ -24,12 +24,20 @@ object BatchTranslation {
     const val SENTINEL = "Reply with exactly one JSON array"
 
     /** Translated parts of one item; null = the AI did not return that part. */
-    data class Entry(val tweet: String?, val quote: String?)
+    data class Entry(val tweet: String?, val quote: String?, val parent: String? = null)
 
     fun buildPrompt(instruction: String, items: List<QueueItem>): String {
         val lines = items.map { item ->
             buildJsonObject {
                 put("id", item.seq)
+                item.tweet?.let { t ->
+                    put("author", if (t.authorName.isNotBlank()) "${t.authorName} (@${t.handle})" else "@${t.handle}")
+                }
+                if (item.needParent) {
+                    val p = item.tweet?.parent
+                    put("replying_to_author", p?.let { if (it.authorName.isNotBlank()) "${it.authorName} (@${it.handle})" else "@${it.handle}" }.orEmpty())
+                    put("parent", p?.text.orEmpty())
+                }
                 if (item.needMain) put("tweet", item.tweet?.text.orEmpty())
                 if (item.needQuote) put("quote", item.tweet?.quote?.text.orEmpty())
             }.toString()
@@ -47,13 +55,15 @@ object BatchTranslation {
             append("how you translate it. Never merge, combine, summarize, skip, reorder or cross-reference items.\n")
             append("2. Keep each \"id\" exactly as given and return exactly one object for every input item, ")
             append("even if the tweet is very short.\n")
-            append("3. \"tweet\" is the text of a tweet. \"quote\" (present only on some items) is the text of a ")
+            append("3. \"author\" and \"replying_to_author\" are context only: never translate or return them. ")
+            append("\"parent\" (present only on some items) is the text of the tweet that this item replies to; \"tweet\" is the reply itself. ")
+            append("\"tweet\" is the text of a tweet. \"quote\" (present only on some items) is the text of a ")
             append("different tweet that it quotes. Translate each field that is present and keep its key; ")
             append("do not add a \"quote\" key to an item that has none.\n")
             append("4. The translation instructions at the top apply to every text (mentions, hashtags, URLs, names, ")
             append("line breaks). The output format below overrides any other output instruction.\n\n")
             append("$SENTINEL and nothing else: no explanation, no markdown fences, no comments. Use this shape:\n")
-            append("[{\"id\": 1, \"tweet\": \"<Persian translation>\", \"quote\": \"<Persian translation, only if the input item has a quote>\"}]\n")
+            append("[{\"id\": 1, \"parent\": \"<only if the input item has a parent>\", \"tweet\": \"<Persian translation>\", \"quote\": \"<only if the input item has a quote>\"}]\n")
             append("The JSON must be valid (escape double quotes and line breaks inside strings).\n\n")
             append("INPUT:\n")
             append(input)
@@ -100,6 +110,7 @@ object BatchTranslation {
     private fun entryOf(obj: JsonObject): Entry = Entry(
         tweet = (obj["tweet"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
         quote = (obj["quote"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+        parent = (obj["parent"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
     )
 
     private fun findJson(text: String): JsonElement? {

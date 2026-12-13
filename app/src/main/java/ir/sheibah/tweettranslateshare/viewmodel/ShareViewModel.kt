@@ -32,6 +32,7 @@ sealed interface ShareUiState {
         val prompt: String,
         val needMain: Boolean,
         val needQuote: Boolean,
+        val needParent: Boolean = false,
         val config: AppConfig,
         val reason: String? = null,
         val error: String? = null,
@@ -56,7 +57,9 @@ sealed interface ShareUiState {
         val caption: String
             get() = listOfNotNull(
                 translation.trim().takeIf { it.isNotEmpty() },
-                description.trim().takeIf { it.isNotEmpty() },
+                description.trim().takeIf { it.isNotEmpty() }?.let { note ->
+                    config.noteLabel.trim().takeIf { it.isNotEmpty() }?.let { "$it $note" } ?: note
+                },
                 tweet.url.takeIf { config.appendOriginalUrl && it.isNotBlank() },
                 signature.trim().takeIf { it.isNotEmpty() },
             ).joinToString("\n\n")

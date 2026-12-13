@@ -39,6 +39,17 @@ object CardLayout {
 
     const val VIDEO_BADGE_RADIUS = 56f
 
+    const val PARENT_AVATAR_SIZE = 96f
+    const val PARENT_NAME_SIZE = 40f
+    const val PARENT_HANDLE_SIZE = 32f
+    const val PARENT_BODY_SIZE = 42f
+    const val CONNECTOR_WIDTH = 5f
+    const val QUOTE_AVATAR_SIZE = 56f
+    const val BADGE_RADIUS = 17f
+    const val META_SIZE = 34f
+    const val METRIC_ICON = 40f
+    const val METRIC_SIZE = 34f
+
     data class Palette(
         val background: Int,
         val text: Int,
@@ -46,6 +57,7 @@ object CardLayout {
         val border: Int,
         val quoteBackground: Int,
         val placeholder: Int,
+        val accent: Int,
     )
 
     val LIGHT = Palette(
@@ -55,6 +67,7 @@ object CardLayout {
         border = Color.parseColor("#CFD9DE"),
         quoteBackground = Color.WHITE,
         placeholder = Color.parseColor("#EFF3F4"),
+        accent = Color.parseColor("#1D9BF0"),
     )
 
     val DARK = Palette(
@@ -64,6 +77,7 @@ object CardLayout {
         border = Color.parseColor("#38444D"),
         quoteBackground = Color.parseColor("#192734"),
         placeholder = Color.parseColor("#22303C"),
+        accent = Color.parseColor("#1D9BF0"),
     )
 
     /** Optional custom font: place a TTF at app/src/main/assets/fonts/card.ttf (e.g. Vazir) for nicer Persian. */

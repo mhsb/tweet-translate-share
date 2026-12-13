@@ -34,6 +34,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +59,7 @@ import ir.sheibah.tweettranslateshare.config.ShareMode
 import ir.sheibah.tweettranslateshare.translation.LlmClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val Ltr = TextStyle(textDirection = TextDirection.Ltr)
@@ -78,6 +81,35 @@ fun SettingsScreen(onBack: () -> Unit) {
         val loaded = withContext(Dispatchers.IO) { settings.load() }
         form = loaded
         limitText = loaded.captionLimit.toString()
+    }
+
+    // Every change is saved as soon as it is made (short debounce while typing), and once more
+    // when leaving the screen, so nothing typed in the last moments is lost.
+    var loadedOnce by remember { mutableStateOf(false) }
+    var savedHint by remember { mutableStateOf(false) }
+    val latestForm by rememberUpdatedState(form)
+    val latestLimit by rememberUpdatedState(limitText)
+    LaunchedEffect(form, limitText) {
+        val f = form ?: return@LaunchedEffect
+        if (!loadedOnce) {
+            loadedOnce = true
+            return@LaunchedEffect
+        }
+        delay(350)
+        val limit = limitText.toIntOrNull()?.coerceIn(100, 4096) ?: 1000
+        withContext(Dispatchers.IO) { settings.save(f.copy(captionLimit = limit)) }
+        savedHint = true
+        delay(1500)
+        savedHint = false
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val f = latestForm
+            if (f != null && loadedOnce) {
+                val limit = latestLimit.toIntOrNull()?.coerceIn(100, 4096) ?: 1000
+                settings.save(f.copy(captionLimit = limit))
+            }
+        }
     }
 
     AppBackground {
@@ -118,7 +150,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             subtitle = "وقتی توییتی را از ایکس به اشتراک می‌گذارید، برنامه چه کند؟",
                         ) {
                             ModeOption(
-                                title = "حالت سرعتی (پیش‌فرض)",
+                                title = "حالت سرعتی",
                                 body = "ترجمه و ساخت کارت در پشت‌صحنه انجام می‌شود، یک نوتیفیکیشن مرحله‌ها را نشان می‌دهد و در پایان فقط پنجرهٔ ارسال به ایتا باز می‌شود.",
                                 selected = f.mode == ShareMode.QUICK,
                             ) { form = f.copy(mode = ShareMode.QUICK) }
@@ -128,7 +160,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 selected = f.mode == ShareMode.NORMAL,
                             ) { form = f.copy(mode = ShareMode.NORMAL) }
                             ModeOption(
-                                title = "حالت توییت‌خوانی",
+                                title = "حالت توییت‌خوانی (پیش‌فرض)",
                                 body = "توییت‌ها فقط به صف اضافه و در پس‌زمینه ترجمه می‌شوند. بعد از پایان مطالعه به برنامه سر بزنید و هر کدام را به ایتا بفرستید، بایگانی کنید یا حذف کنید.",
                                 selected = f.mode == ShareMode.READING,
                             ) { form = f.copy(mode = ShareMode.READING) }
@@ -251,6 +283,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 minLines = 2,
                                 textStyle = TextStyle(textDirection = TextDirection.Content),
                             )
+                            AppField(
+                                value = f.noteLabel,
+                                onValueChange = { form = f.copy(noteLabel = it) },
+                                label = "عبارت پیش از توضیح (مثلاً پ.ن.)",
+                                supportingText = "اگر در پیش‌نمایش «توضیح» بنویسید، این عبارت قبل از آن می‌آید. خالی = چیزی اضافه نمی‌شود.",
+                                singleLine = true,
+                                textStyle = TextStyle(textDirection = TextDirection.Content),
+                            )
                             SwitchRow("افزودن لینک اصلی توییت به کپشن", f.appendOriginalUrl) {
                                 form = f.copy(appendOriginalUrl = it)
                             }
@@ -280,18 +320,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                     }
 
-                    Appear(4) {
-                        GradientButton(
-                            text = "ذخیره",
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                val limit = limitText.toIntOrNull()?.coerceIn(100, 4096) ?: 1000
-                                settings.save(f.copy(captionLimit = limit))
-                                limitText = limit.toString()
-                                Toast.makeText(context, "ذخیره شد", Toast.LENGTH_SHORT).show()
-                            },
-                        )
-                    }
+                    Text(
+                        if (savedHint) "ذخیره شد ✓" else "تغییرات به‌محض ایجاد، خودکار ذخیره می‌شوند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (savedHint) c.primary else c.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
                     // Keeps the last field clear of the navigation bar when scrolled to the end.
                     Box(Modifier.padding(bottom = 16.dp))

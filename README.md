@@ -58,9 +58,14 @@ Open the app later to find the queue:
 - **Swipe right** to archive (inside the archive: back to the queue), **swipe left** to delete. A snackbar offers **واگرد** (undo).
 - Tweets that were sent keep a "ارسال‌شده" chip; archive or delete them yourself.
 - **No key / key failed:** the tweet waits as "منتظر ترجمهٔ دستی". **ترجمه همه** copies one prompt with all of them as a JSON array and opens the share sheet for an AI app. The prompt says that every tweet must be translated independently of the others and asks for a JSON array back (`[{"id":1,"tweet":"…","quote":"…"}]`). Copy the answer, return to the app: it is applied automatically (or paste it in the sheet). Only complete items are applied; the rest stay waiting.
+- **Reply threads:** when the shared tweet is a reply, the tweet it replies to is fetched, translated together with it, shown above it on the card (thread connector) and included in the prompts (`[[PARENT]]`, JSON key `parent`). Quote tweets are handled the same way, and every prompt names the author of each tweet.
 - A tweet that is already Persian needs no translation and is ready at once. Sharing the same tweet twice is ignored.
 
 Background work runs while the app process is alive; if Android kills the process, unfinished tweets continue the next time the app opens.
+
+## Settings
+
+Every change is saved immediately (there is no save button). Reading mode is the default. «عبارت پیش از توضیح» (default «پ.ن.») is put before the optional note in the post.
 
 ## Preview screen
 

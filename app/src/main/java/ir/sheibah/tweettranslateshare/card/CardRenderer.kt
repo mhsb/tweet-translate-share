@@ -10,6 +10,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
@@ -23,6 +25,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Locale
 import kotlin.math.min
 
 /**
@@ -37,12 +41,22 @@ class CardRenderer(private val context: Context) {
     suspend fun render(tweet: TweetData, dark: Boolean, outDir: File): Result {
         outDir.mkdirs()
         val mediaUrls = tweet.photoUrls + listOfNotNull(tweet.videoThumbUrl)
+        val quote = tweet.quote
+        val parent = tweet.parent
+        val quoteMediaUrl = quote?.photoUrls?.firstOrNull() ?: quote?.videoThumbUrl
 
-        val (avatarBytes, mediaBytes) = coroutineScope {
+        val downloaded = coroutineScope {
             val avatar = async { tweet.avatarUrl?.let { Http.downloadBytes(it) } }
             val media = mediaUrls.map { url -> async { Http.downloadBytes(url) } }
-            avatar.await() to media.map { it.await() }
+            val quoteAvatar = async { quote?.avatarUrl?.let { Http.downloadBytes(it) } }
+            val quoteMedia = async { quoteMediaUrl?.let { Http.downloadBytes(it) } }
+            val parentAvatar = async { parent?.avatarUrl?.let { Http.downloadBytes(it) } }
+            Downloaded(
+                avatar.await(), media.map { it.await() },
+                quoteAvatar.await(), quoteMedia.await(), parentAvatar.await(),
+            )
         }
+        val mediaBytes = downloaded.media
 
         // Keep the original photo files too, so they can be sent separately if the setting is on.
         val photoFiles = tweet.photoUrls.indices.mapNotNull { i ->
@@ -57,9 +71,17 @@ class CardRenderer(private val context: Context) {
                     Media(bmp, isVideo = i >= tweet.photoUrls.size && tweet.videoThumbUrl != null)
                 }
             }
-            val avatar = avatarBytes?.let { decodeSampled(it, 240) }
+            val images = Images(
+                avatar = downloaded.avatar?.let { decodeSampled(it, 240) },
+                quoteAvatar = downloaded.quoteAvatar?.let { decodeSampled(it, 160) },
+                quoteMedia = downloaded.quoteMedia?.let { decodeSampled(it, 720) }?.let {
+                    Media(it, isVideo = quote?.photoUrls.isNullOrEmpty() && quote?.videoThumbUrl != null)
+                },
+                parentAvatar = downloaded.parentAvatar?.let { decodeSampled(it, 200) },
+                media = media,
+            )
 
-            val bitmap = Painter(palette, typeface).draw(tweet, avatar, media)
+            val bitmap = Painter(palette, typeface).draw(tweet, images)
             File(outDir, "card.png").also { file ->
                 FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 bitmap.recycle()
@@ -67,6 +89,22 @@ class CardRenderer(private val context: Context) {
         }
         return Result(cardFile, photoFiles)
     }
+
+    private class Downloaded(
+        val avatar: ByteArray?,
+        val media: List<ByteArray?>,
+        val quoteAvatar: ByteArray?,
+        val quoteMedia: ByteArray?,
+        val parentAvatar: ByteArray?,
+    )
+
+    private class Images(
+        val avatar: Bitmap?,
+        val quoteAvatar: Bitmap?,
+        val quoteMedia: Media?,
+        val parentAvatar: Bitmap?,
+        val media: List<Media>,
+    )
 
     private fun loadTypeface(): Typeface? =
         runCatching { Typeface.createFromAsset(context.assets, CardLayout.CUSTOM_FONT_ASSET) }.getOrNull()
@@ -100,8 +138,8 @@ class CardRenderer(private val context: Context) {
         private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(160, 0, 0, 0) }
         private val playPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
 
-        fun draw(tweet: TweetData, avatar: Bitmap?, media: List<Media>): Bitmap {
-            build(tweet, avatar, media)
+        fun draw(tweet: TweetData, images: Images): Bitmap {
+            build(tweet, images)
 
             val contentHeight = blocks.sumOf { it.height.toDouble() }.toFloat()
             val totalHeight = contentHeight + 2 * PADDING
@@ -124,9 +162,16 @@ class CardRenderer(private val context: Context) {
             return bitmap
         }
 
-        private fun build(tweet: TweetData, avatar: Bitmap?, media: List<Media>) {
-            addHeader(tweet, avatar)
+        /** Same look as the tweet detail view in the X app: thread parent, header, text, media, quote, time, metrics. */
+        private fun build(tweet: TweetData, images: Images) {
+            tweet.parent?.let { addParent(it, images.parentAvatar) }
+            addHeader(tweet, images.avatar)
             addSpacer(CardLayout.SECTION_GAP)
+
+            if (tweet.parent == null && !tweet.replyToHandle.isNullOrBlank()) {
+                addText(replyingToLayout(tweet.replyToHandle), PADDING)
+                addSpacer(CardLayout.LINE_GAP + 8f)
+            }
 
             tweet.text.split("\n").forEach { line ->
                 if (line.isBlank()) {
@@ -136,46 +181,128 @@ class CardRenderer(private val context: Context) {
                     addSpacer(CardLayout.LINE_GAP)
                 }
             }
-            if (tweet.text.isBlank() && media.isEmpty()) {
+            if (tweet.text.isBlank() && images.media.isEmpty()) {
                 addSpacer(CardLayout.EMPTY_LINE_HEIGHT)
             }
 
-            if (media.isNotEmpty()) {
+            if (images.media.isNotEmpty()) {
                 addSpacer(CardLayout.SECTION_GAP)
-                addPhotoGrid(media.take(4))
+                addPhotoGrid(images.media.take(4))
             }
 
-            tweet.quote?.let { addQuote(it) }
+            tweet.quote?.let { addQuote(it, images.quoteAvatar, images.quoteMedia) }
+
+            addSpacer(CardLayout.SECTION_GAP / 2)
+            addMetaLine(tweet)
+            addMetrics(tweet)
         }
+
+        // ---- thread parent ----
+
+        private fun addParent(parent: TweetData, avatar: Bitmap?) {
+            val size = CardLayout.PARENT_AVATAR_SIZE
+            val textX = PADDING + size + 24f
+            val textWidth = (contentWidth - size - 24f).toInt()
+
+            val nameWidth = textWidth - if (parent.verified) 2 * CardLayout.BADGE_RADIUS + 12f else 0f
+            val name = textLayout(
+                parent.authorName.ifBlank { parent.handle }, CardLayout.PARENT_NAME_SIZE, palette.text,
+                bold = true, width = nameWidth.toInt(), maxLines = 1,
+            )
+            val handle = textLayout(
+                "@${parent.handle}", CardLayout.PARENT_HANDLE_SIZE, palette.muted, width = textWidth, maxLines = 1,
+            )
+            val body = parent.text.split("\n").filter { it.isNotBlank() }
+                .map { textLayout(it, CardLayout.PARENT_BODY_SIZE, palette.text, width = textWidth) }
+            val bodyHeight = body.sumOf { it.height.toDouble() }.toFloat() + CardLayout.LINE_GAP * body.size
+            val textHeight = name.height + 2f + handle.height + 14f + bodyHeight
+            val height = maxOf(size + 24f, textHeight) + 28f
+
+            blocks += Block(height) { c, top ->
+                drawAvatar(c, avatar, PADDING, top, size)
+                // Connector from this avatar down to the avatar of the reply.
+                fillPaint.color = palette.border
+                val lineX = PADDING + size / 2
+                c.drawRect(
+                    lineX - CardLayout.CONNECTOR_WIDTH / 2, top + size + 10f,
+                    lineX + CardLayout.CONNECTOR_WIDTH / 2, top + height, fillPaint,
+                )
+                c.save()
+                c.translate(textX, top)
+                name.draw(c)
+                if (parent.verified) {
+                    drawBadge(c, textX + name.getLineWidth(0) + 12f + CardLayout.BADGE_RADIUS - textX, name.height / 2f)
+                }
+                c.translate(0f, name.height + 2f)
+                handle.draw(c)
+                c.translate(0f, handle.height + 14f)
+                for (l in body) {
+                    l.draw(c)
+                    c.translate(0f, l.height + CardLayout.LINE_GAP)
+                }
+                c.restore()
+            }
+        }
+
+        // ---- main header ----
 
         private fun addHeader(tweet: TweetData, avatar: Bitmap?) {
             val textX = PADDING + CardLayout.AVATAR_SIZE + CardLayout.HEADER_TEXT_GAP
             val textWidth = (contentWidth - CardLayout.AVATAR_SIZE - CardLayout.HEADER_TEXT_GAP).toInt()
+            val badgeSpace = if (tweet.verified) 2 * CardLayout.BADGE_RADIUS + 14f else 0f
 
             val name = textLayout(
                 tweet.authorName.ifBlank { tweet.handle }, CardLayout.NAME_SIZE, palette.text,
-                bold = true, width = textWidth, maxLines = 1,
+                bold = true, width = (textWidth - badgeSpace).toInt(), maxLines = 1,
             )
             val handle = textLayout(
                 "@${tweet.handle}", CardLayout.HANDLE_SIZE, palette.muted, width = textWidth, maxLines = 1,
             )
-            val date = textLayout(
-                tweet.createdAt, CardLayout.DATE_SIZE, palette.muted, width = textWidth, maxLines = 1,
-            )
-            val textHeight = name.height + 6f + handle.height + 6f + date.height
+            val textHeight = name.height + 6f + handle.height
             val height = maxOf(CardLayout.AVATAR_SIZE, textHeight.toFloat())
+            val textTop = (height - textHeight) / 2f
 
             blocks += Block(height) { canvas, top ->
                 drawAvatar(canvas, avatar, PADDING, top, CardLayout.AVATAR_SIZE)
                 canvas.save()
-                canvas.translate(textX, top)
+                canvas.translate(textX, top + textTop)
                 name.draw(canvas)
+                if (tweet.verified) {
+                    drawBadge(canvas, name.getLineWidth(0) + 14f + CardLayout.BADGE_RADIUS, name.height / 2f)
+                }
                 canvas.translate(0f, name.height + 6f)
                 handle.draw(canvas)
-                canvas.translate(0f, handle.height + 6f)
-                date.draw(canvas)
                 canvas.restore()
             }
+        }
+
+        /** Blue verified badge centred at ([cx], [cy]) in the current canvas translation. */
+        private fun drawBadge(canvas: Canvas, cx: Float, cy: Float) {
+            val r = CardLayout.BADGE_RADIUS
+            fillPaint.color = palette.accent
+            canvas.drawCircle(cx, cy, r, fillPaint)
+            val check = Path().apply {
+                moveTo(cx - r * 0.45f, cy + r * 0.02f)
+                lineTo(cx - r * 0.1f, cy + r * 0.38f)
+                lineTo(cx + r * 0.5f, cy - r * 0.32f)
+            }
+            canvas.drawPath(check, iconPaint(Color.WHITE, 3.5f))
+        }
+
+        private fun replyingToLayout(handle: String): StaticLayout {
+            val prefix = "Replying to "
+            val text = SpannableString("$prefix@$handle")
+            text.setSpan(ForegroundColorSpan(palette.accent), prefix.length, text.length, 0)
+            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = CardLayout.META_SIZE
+                color = palette.muted
+                typeface = this@Painter.typeface ?: Typeface.DEFAULT
+            }
+            return StaticLayout.Builder.obtain(text, 0, text.length, paint, contentWidth.toInt())
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setTextDirection(TextDirectionHeuristics.LTR)
+                .setIncludePad(false)
+                .build()
         }
 
         private fun drawAvatar(canvas: Canvas, avatar: Bitmap?, x: Float, y: Float, size: Float) {
@@ -251,19 +378,32 @@ class CardRenderer(private val context: Context) {
             }
         }
 
-        private fun addQuote(quote: TweetData) {
-            val innerWidth = contentWidth - 2 * CardLayout.QUOTE_PADDING
-            val header = textLayout(
-                "${quote.authorName.ifBlank { quote.handle }}  @${quote.handle}",
-                CardLayout.QUOTE_NAME_SIZE, palette.muted, bold = true,
-                width = innerWidth.toInt(), maxLines = 1,
+        private fun addQuote(quote: TweetData, avatar: Bitmap?, media: Media?) {
+            val pad = CardLayout.QUOTE_PADDING
+            val innerWidth = contentWidth - 2 * pad
+            val av = CardLayout.QUOTE_AVATAR_SIZE
+            val headX = av + 16f
+            val headWidth = innerWidth - headX
+            val badgeSpace = if (quote.verified) 2 * CardLayout.BADGE_RADIUS * 0.8f + 12f else 0f
+
+            val name = textLayout(
+                quote.authorName.ifBlank { quote.handle }, CardLayout.QUOTE_NAME_SIZE, palette.text,
+                bold = true, width = (headWidth * 0.55f - badgeSpace).toInt(), maxLines = 1,
             )
+            val nameBlock = name.getLineWidth(0) + badgeSpace + 14f
+            val handle = textLayout(
+                "@${quote.handle}", CardLayout.QUOTE_NAME_SIZE - 4f, palette.muted,
+                width = (headWidth - nameBlock).coerceAtLeast(120f).toInt(), maxLines = 1,
+            )
+            val headerHeight = maxOf(av, name.height.toFloat())
+
             val bodyLayouts = quote.text.split("\n").filter { it.isNotBlank() }
                 .map { textLayout(it, CardLayout.QUOTE_BODY_SIZE, palette.text, width = innerWidth.toInt()) }
-
             val bodyHeight = bodyLayouts.sumOf { it.height.toDouble() }.toFloat() +
                 CardLayout.LINE_GAP * bodyLayouts.size
-            val height = 2 * CardLayout.QUOTE_PADDING + header.height + 12f + bodyHeight
+            val mediaHeight = if (media != null) innerWidth * 0.56f else 0f
+            val height = 2 * pad + headerHeight + 14f + bodyHeight +
+                (if (media != null) 14f + mediaHeight else 0f)
 
             addSpacer(CardLayout.SECTION_GAP)
             blocks += Block(height) { c, top ->
@@ -272,17 +412,148 @@ class CardRenderer(private val context: Context) {
                 c.drawRoundRect(rect, CardLayout.QUOTE_RADIUS, CardLayout.QUOTE_RADIUS, fillPaint)
                 c.drawRoundRect(rect, CardLayout.QUOTE_RADIUS, CardLayout.QUOTE_RADIUS, strokePaint)
 
+                val left = PADDING + pad
+                var y = top + pad
+                drawAvatar(c, avatar, left, y + (headerHeight - av) / 2f, av)
                 c.save()
-                c.translate(PADDING + CardLayout.QUOTE_PADDING, top + CardLayout.QUOTE_PADDING)
-                header.draw(c)
-                c.translate(0f, header.height + 12f)
+                c.translate(left + headX, y + (headerHeight - name.height) / 2f)
+                name.draw(c)
+                if (quote.verified) {
+                    drawBadge(c, name.getLineWidth(0) + 12f + CardLayout.BADGE_RADIUS * 0.8f, name.height / 2f)
+                }
+                c.translate(nameBlock, 0f)
+                handle.draw(c)
+                c.restore()
+
+                y += headerHeight + 14f
+                c.save()
+                c.translate(left, y)
                 for (layout in bodyLayouts) {
                     layout.draw(c)
                     c.translate(0f, layout.height + CardLayout.LINE_GAP)
                 }
                 c.restore()
+                y += bodyHeight
+
+                if (media != null) {
+                    y += 14f
+                    drawMedia(c, media, RectF(left, y, left + innerWidth, y + mediaHeight))
+                }
             }
             addSpacer(CardLayout.SECTION_GAP / 2)
+        }
+
+        // ---- time / views line and metrics row ----
+
+        private fun formatTime(raw: String): String = try {
+            val date = SimpleDateFormat("EEE MMM dd HH:mm:ss Z yyyy", Locale.ENGLISH).parse(raw)
+            if (date == null) raw else SimpleDateFormat("H:mm • d MMM yy", Locale.ENGLISH).format(date)
+        } catch (_: Exception) {
+            raw
+        }
+
+        private fun compact(n: Long): String {
+            fun one(d: Double): String {
+                val s = if (d >= 100) String.format(Locale.ENGLISH, "%.0f", d) else String.format(Locale.ENGLISH, "%.1f", d)
+                return s.removeSuffix(".0")
+            }
+            return when {
+                n >= 1_000_000 -> one(n / 1_000_000.0) + "M"
+                n >= 1_000 -> one(n / 1_000.0) + "K"
+                else -> n.toString()
+            }
+        }
+
+        private fun addMetaLine(tweet: TweetData) {
+            val parts = listOfNotNull(
+                formatTime(tweet.createdAt).takeIf { it.isNotBlank() },
+                tweet.views?.let { "${compact(it)} Views" },
+            )
+            if (parts.isEmpty()) return
+            val layout = textLayout(parts.joinToString(" • "), CardLayout.META_SIZE, palette.muted, maxLines = 1)
+            addText(layout, PADDING)
+            addSpacer(CardLayout.SECTION_GAP / 2)
+        }
+
+        private fun addMetrics(tweet: TweetData) {
+            val metrics = listOfNotNull(
+                tweet.replies?.let { Metric(0, it) },
+                tweet.reposts?.let { Metric(1, it) },
+                tweet.likes?.let { Metric(2, it) },
+                tweet.views?.let { Metric(3, it) },
+                tweet.bookmarks?.let { Metric(4, it) },
+            )
+            if (metrics.isEmpty()) return
+            val layouts = metrics.map { textLayout(compact(it.value), CardLayout.METRIC_SIZE, palette.muted, width = 200, maxLines = 1) }
+            val icon = CardLayout.METRIC_ICON
+            val height = maxOf(icon, layouts.maxOf { it.height }.toFloat()) + 36f
+            val column = contentWidth / metrics.size
+
+            blocks += Block(height) { c, top ->
+                // Hairline above the row.
+                fillPaint.color = palette.border
+                c.drawRect(PADDING, top, PADDING + contentWidth, top + 2f, fillPaint)
+                val cy = top + 18f + (height - 36f) / 2f
+                metrics.forEachIndexed { i, m ->
+                    val x = PADDING + i * column
+                    drawMetricIcon(c, m.kind, x, cy - icon / 2f)
+                    c.save()
+                    c.translate(x + icon + 12f, cy - layouts[i].height / 2f)
+                    layouts[i].draw(c)
+                    c.restore()
+                }
+            }
+        }
+
+        private class Metric(val kind: Int, val value: Long)
+
+        private fun iconPaint(color: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = width
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            this.color = color
+        }
+
+        /** Simple line icons drawn in a 40 x 40 box at ([x], [y]): reply, repost, like, views, bookmark. */
+        private fun drawMetricIcon(c: Canvas, kind: Int, x: Float, y: Float) {
+            val p = iconPaint(palette.muted, 3.6f)
+            c.save()
+            c.translate(x, y)
+            when (kind) {
+                0 -> {
+                    c.drawRoundRect(RectF(4f, 6f, 36f, 28f), 9f, 9f, p)
+                    c.drawPath(Path().apply { moveTo(13f, 28f); lineTo(13f, 36f); lineTo(22f, 28f) }, p)
+                }
+                1 -> {
+                    c.drawPath(Path().apply { moveTo(7f, 20f); lineTo(7f, 14f); quadTo(7f, 9f, 12f, 9f); lineTo(32f, 9f) }, p)
+                    c.drawPath(Path().apply { moveTo(27f, 4f); lineTo(32f, 9f); lineTo(27f, 14f) }, p)
+                    c.drawPath(Path().apply { moveTo(33f, 20f); lineTo(33f, 26f); quadTo(33f, 31f, 28f, 31f); lineTo(8f, 31f) }, p)
+                    c.drawPath(Path().apply { moveTo(13f, 26f); lineTo(8f, 31f); lineTo(13f, 36f) }, p)
+                }
+                2 -> c.drawPath(
+                    Path().apply {
+                        moveTo(20f, 35f)
+                        cubicTo(1f, 22f, 5f, 5f, 20f, 13f)
+                        cubicTo(35f, 5f, 39f, 22f, 20f, 35f)
+                        close()
+                    },
+                    p,
+                )
+                3 -> {
+                    p.strokeWidth = 5.5f
+                    c.drawLine(9f, 34f, 9f, 22f, p)
+                    c.drawLine(20f, 34f, 20f, 8f, p)
+                    c.drawLine(31f, 34f, 31f, 16f, p)
+                }
+                else -> c.drawPath(
+                    Path().apply {
+                        moveTo(10f, 6f); lineTo(30f, 6f); lineTo(30f, 35f); lineTo(20f, 27f); lineTo(10f, 35f); close()
+                    },
+                    p,
+                )
+            }
+            c.restore()
         }
 
         private fun addText(layout: StaticLayout, x: Float) {

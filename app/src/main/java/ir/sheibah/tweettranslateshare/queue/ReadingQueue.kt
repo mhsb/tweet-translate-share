@@ -173,12 +173,18 @@ class ReadingQueue private constructor(private val app: Application) {
                 if (item.id !in ids || item.status != ItemStatus.NEEDS_MANUAL || entry == null) return@map item
                 val main = entry.tweet?.trim().orEmpty()
                 val quote = entry.quote?.trim().orEmpty()
-                if ((item.needMain && main.isEmpty()) || (item.needQuote && quote.isEmpty())) return@map item
+                val parent = entry.parent?.trim().orEmpty()
+                if ((item.needMain && main.isEmpty()) || (item.needQuote && quote.isEmpty()) ||
+                    (item.needParent && parent.isEmpty())
+                ) {
+                    return@map item
+                }
                 applied++
                 item.copy(
                     status = ItemStatus.TRANSLATED,
                     trMain = if (item.needMain) main else "",
                     trQuote = if (item.needQuote) quote else "",
+                    trParent = if (item.needParent) parent else "",
                     message = null,
                 )
             }
@@ -216,17 +222,19 @@ class ReadingQueue private constructor(private val app: Application) {
             val quoteText = tweet.quote?.text.orEmpty()
             val needMain = tweet.text.isNotBlank() && !LanguageUtils.isMostlyPersian(tweet.text)
             val needQuote = quoteText.isNotBlank() && !LanguageUtils.isMostlyPersian(quoteText)
+            val parentText = tweet.parent?.text.orEmpty()
+            val needParent = parentText.isNotBlank() && !LanguageUtils.isMostlyPersian(parentText)
 
-            if (!needMain && !needQuote) {
+            if (!needMain && !needQuote && !needParent) {
                 update(id) {
-                    it.copy(tweet = tweet, needMain = false, needQuote = false, status = ItemStatus.TRANSLATED)
+                    it.copy(tweet = tweet, needMain = false, needQuote = false, needParent = false, status = ItemStatus.TRANSLATED)
                 }
                 return
             }
             if (!config.canTranslate) {
                 update(id) {
                     it.copy(
-                        tweet = tweet, needMain = needMain, needQuote = needQuote,
+                        tweet = tweet, needMain = needMain, needQuote = needQuote, needParent = needParent,
                         status = ItemStatus.NEEDS_MANUAL,
                         message = "کلید یا تنظیمات ترجمهٔ خودکار کامل نیست؛ منتظر ترجمهٔ دستی.",
                     )
@@ -236,10 +244,11 @@ class ReadingQueue private constructor(private val app: Application) {
             try {
                 val main = if (needMain) LlmClient.translate(config, tweet.text) else ""
                 val quote = if (needQuote) LlmClient.translate(config, quoteText) else ""
+                val parent = if (needParent) LlmClient.translate(config, parentText) else ""
                 update(id) {
                     it.copy(
-                        tweet = tweet, needMain = needMain, needQuote = needQuote,
-                        trMain = main, trQuote = quote,
+                        tweet = tweet, needMain = needMain, needQuote = needQuote, needParent = needParent,
+                        trMain = main, trQuote = quote, trParent = parent,
                         status = ItemStatus.TRANSLATED,
                     )
                 }
@@ -247,7 +256,7 @@ class ReadingQueue private constructor(private val app: Application) {
                 val firstLine = e.message.orEmpty().lineSequence().firstOrNull().orEmpty().take(100)
                 update(id) {
                     it.copy(
-                        tweet = tweet, needMain = needMain, needQuote = needQuote,
+                        tweet = tweet, needMain = needMain, needQuote = needQuote, needParent = needParent,
                         status = ItemStatus.NEEDS_MANUAL,
                         message = "ترجمهٔ خودکار انجام نشد: $firstLine",
                     )

@@ -40,8 +40,10 @@ data class QueueItem(
     /** Which parts are not Persian and therefore need a translation. */
     val needMain: Boolean = false,
     val needQuote: Boolean = false,
+    val needParent: Boolean = false,
     val trMain: String = "",
     val trQuote: String = "",
+    val trParent: String = "",
     /** Error or reason text shown on the card. */
     val message: String? = null,
     /** Set when the user pressed share for this item. */

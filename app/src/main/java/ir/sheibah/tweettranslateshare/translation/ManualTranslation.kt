@@ -21,31 +21,47 @@ object ManualTranslation {
     /** Appears in every prompt; used to recognise the prompt itself on the clipboard. */
     const val SENTINEL = "Reply in exactly this format"
 
-    private val MARKER = Regex("""\[\[\s*(TWEET|QUOTE)\s*]]""", RegexOption.IGNORE_CASE)
+    private val MARKER = Regex("""\[\[\s*(TWEET|QUOTE|PARENT)\s*]]""", RegexOption.IGNORE_CASE)
 
-    /** [main] / [quote] are null for sections that were not requested. */
-    data class Parsed(val main: String?, val quote: String?)
+    /** [main] / [quote] / [parent] are null for sections that were not requested. */
+    data class Parsed(val main: String?, val quote: String?, val parent: String? = null)
 
-    fun buildPrompt(instruction: String, tweet: TweetData, needMain: Boolean, needQuote: Boolean): String {
+    private fun who(t: TweetData): String =
+        if (t.authorName.isNotBlank()) "${t.authorName} (@${t.handle})" else "@${t.handle}"
+
+    fun buildPrompt(
+        instruction: String,
+        tweet: TweetData,
+        needMain: Boolean,
+        needQuote: Boolean,
+        needParent: Boolean = false,
+    ): String {
         val quote = tweet.quote
+        val parent = tweet.parent
         val sb = StringBuilder()
         sb.append(instruction.ifBlank { DEFAULT_PROMPT }.trim()).append("\n\n")
         sb.append("$SENTINEL, with nothing before or after it (no greeting, no explanation, no notes). ")
         sb.append("Keep the marker lines exactly as written:\n\n")
+        if (needParent) sb.append("[[PARENT]]\n<Persian translation of the tweet that is being replied to>\n")
         if (needMain) sb.append("[[TWEET]]\n<Persian translation of the tweet>\n")
         if (needQuote) sb.append("[[QUOTE]]\n<Persian translation of the quoted tweet>\n")
+        if (needParent && parent != null) {
+            sb.append("\n--- TWEET BEING REPLIED TO (by ${who(parent)}) ---\n").append(parent.text.trim()).append('\n')
+        }
         if (needMain) {
-            sb.append("\n--- TWEET (by @${tweet.handle}) ---\n").append(tweet.text.trim()).append('\n')
+            val kind = if (parent != null) "REPLY" else "TWEET"
+            sb.append("\n--- $kind (by ${who(tweet)}) ---\n").append(tweet.text.trim()).append('\n')
         }
         if (needQuote && quote != null) {
-            sb.append("\n--- QUOTED TWEET (by @${quote.handle}) ---\n").append(quote.text.trim()).append('\n')
+            sb.append("\n--- QUOTED TWEET (by ${who(quote)}) ---\n").append(quote.text.trim()).append('\n')
         }
         return sb.toString().trim()
     }
 
     /** Human-readable list of the markers that must be present, e.g. "[[TWEET]] و [[QUOTE]]". */
-    fun expectedMarkers(needMain: Boolean, needQuote: Boolean): String =
+    fun expectedMarkers(needMain: Boolean, needQuote: Boolean, needParent: Boolean = false): String =
         listOfNotNull(
+            "[[PARENT]]".takeIf { needParent },
             "[[TWEET]]".takeIf { needMain },
             "[[QUOTE]]".takeIf { needQuote },
         ).joinToString(" و ")
@@ -55,8 +71,15 @@ object ManualTranslation {
      * [allowUnmarked]: when exactly one section is expected, accept a plain answer without markers
      * (used only for an explicit paste, never for automatic clipboard pickup).
      */
-    fun parse(raw: String, needMain: Boolean, needQuote: Boolean, allowUnmarked: Boolean): Parsed? {
-        if (!needMain && !needQuote) return null
+    fun parse(
+        raw: String,
+        needMain: Boolean,
+        needQuote: Boolean,
+        allowUnmarked: Boolean,
+        needParent: Boolean = false,
+    ): Parsed? {
+        val count = listOf(needMain, needQuote, needParent).count { it }
+        if (count == 0) return null
         if (raw.contains(SENTINEL)) return null // that is the prompt, not an answer
 
         val cleaned = raw.lineSequence()
@@ -65,27 +88,37 @@ object ManualTranslation {
         val matches = MARKER.findAll(cleaned).toList()
 
         if (matches.isEmpty()) {
-            if (!allowUnmarked || needMain == needQuote) return null
+            if (!allowUnmarked || count != 1) return null
             val text = clean(cleaned)
             if (text.isEmpty()) return null
-            return if (needMain) Parsed(text, null) else Parsed(null, text)
+            return when {
+                needMain -> Parsed(text, null)
+                needQuote -> Parsed(null, text)
+                else -> Parsed(null, null, text)
+            }
         }
 
         var main: String? = null
         var quote: String? = null
+        var parent: String? = null
         for ((i, m) in matches.withIndex()) {
             val end = if (i + 1 < matches.size) matches[i + 1].range.first else cleaned.length
             val body = clean(cleaned.substring(m.range.last + 1, end))
             if (body.isEmpty()) continue
-            if (m.groupValues[1].equals("TWEET", ignoreCase = true)) {
-                if (main == null) main = body
-            } else {
-                if (quote == null) quote = body
+            when (m.groupValues[1].uppercase()) {
+                "TWEET" -> if (main == null) main = body
+                "QUOTE" -> if (quote == null) quote = body
+                else -> if (parent == null) parent = body
             }
         }
         if (needMain && main == null) return null
         if (needQuote && quote == null) return null
-        return Parsed(if (needMain) main else null, if (needQuote) quote else null)
+        if (needParent && parent == null) return null
+        return Parsed(
+            if (needMain) main else null,
+            if (needQuote) quote else null,
+            if (needParent) parent else null,
+        )
     }
 
     /** Trims whitespace and stray markdown emphasis/backticks left around a marker line. */
