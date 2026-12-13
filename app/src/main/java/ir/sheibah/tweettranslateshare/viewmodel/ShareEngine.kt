@@ -9,6 +9,7 @@ import ir.sheibah.tweettranslateshare.data.TweetApi
 import ir.sheibah.tweettranslateshare.data.TweetData
 import ir.sheibah.tweettranslateshare.net.AppException
 import ir.sheibah.tweettranslateshare.notify.Notifier
+import ir.sheibah.tweettranslateshare.queue.QueueItem
 import ir.sheibah.tweettranslateshare.share.ShareHelper
 import ir.sheibah.tweettranslateshare.translation.LanguageUtils
 import ir.sheibah.tweettranslateshare.translation.LlmClient
@@ -208,26 +209,49 @@ class ShareEngine private constructor(private val app: Application) {
 
     /** Shared tail of all paths: build the caption text, render the card, show the preview. */
     private suspend fun finish(tweet: TweetData, config: AppConfig, mainTranslation: String, quoteTranslation: String) {
-        val quoteBlock = tweet.quote?.takeIf { it.text.isNotBlank() }?.let { quote ->
-            "— نقل‌قول از @${quote.handle}:\n$quoteTranslation"
-        }
-        val translation = listOfNotNull(mainTranslation.takeIf { it.isNotBlank() }, quoteBlock)
-            .joinToString("\n\n")
-
         emit(ShareUiState.Loading(Step.RENDERING))
-        val rendered = renderer.render(tweet, config.darkCard, ShareHelper.shareDir(app))
+        emit(buildPreview(tweet, config, mainTranslation, quoteTranslation, queueId = null))
+    }
 
-        emit(
-            ShareUiState.Preview(
-                tweet = tweet,
-                cardFile = rendered.cardFile,
-                photoFiles = rendered.photoFiles,
-                translation = translation,
-                alreadyPersian = LanguageUtils.isMostlyPersian(tweet.text),
-                config = config,
-                signature = config.postSignature,
-            ),
+    private suspend fun buildPreview(
+        tweet: TweetData,
+        config: AppConfig,
+        mainTranslation: String,
+        quoteTranslation: String,
+        queueId: String?,
+    ): ShareUiState.Preview {
+        val translation = composeTranslation(tweet, mainTranslation, quoteTranslation)
+        val rendered = renderer.render(tweet, config.darkCard, ShareHelper.shareDir(app))
+        return ShareUiState.Preview(
+            tweet = tweet,
+            cardFile = rendered.cardFile,
+            photoFiles = rendered.photoFiles,
+            translation = translation,
+            alreadyPersian = LanguageUtils.isMostlyPersian(tweet.text),
+            config = config,
+            signature = config.postSignature,
+            queueId = queueId,
         )
+    }
+
+    /** Preview (card + text) of a translated queue item, without touching the screen state. */
+    suspend fun previewFor(item: QueueItem): ShareUiState.Preview? {
+        val tweet = item.tweet ?: return null
+        val config = withContext(Dispatchers.IO) { settings.load() }
+        val main = if (item.needMain) item.trMain else tweet.text
+        val quote = if (item.needQuote) item.trQuote else tweet.quote?.text.orEmpty()
+        return buildPreview(tweet, config, main, quote, queueId = item.id)
+    }
+
+    /** Opens a queue item in the full preview screen (to edit the text, add a note...). */
+    fun openQueued(item: QueueItem) {
+        quick = false
+        lastInput = item.input
+        emit(ShareUiState.Loading(Step.RENDERING))
+        launchGuarded {
+            val preview = previewFor(item) ?: throw AppException("این توییت هنوز ترجمه نشده است.")
+            emit(preview)
+        }
     }
 
     /** Persian text is kept as-is; everything else goes to the configured provider. */
@@ -236,4 +260,12 @@ class ShareEngine private constructor(private val app: Application) {
         if (LanguageUtils.isMostlyPersian(text)) return text
         return LlmClient.translate(config, text)
     }
+}
+
+/** Persian text of a post: the translation, then the quoted tweet's translation (if any). */
+internal fun composeTranslation(tweet: TweetData, mainTranslation: String, quoteTranslation: String): String {
+    val quoteBlock = tweet.quote?.takeIf { it.text.isNotBlank() }?.let { quote ->
+        "— نقل‌قول از @${quote.handle}:\n$quoteTranslation"
+    }
+    return listOfNotNull(mainTranslation.takeIf { it.isNotBlank() }, quoteBlock).joinToString("\n\n")
 }

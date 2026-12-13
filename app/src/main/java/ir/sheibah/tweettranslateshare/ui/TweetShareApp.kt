@@ -44,6 +44,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -58,6 +60,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,6 +81,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.sheibah.tweettranslateshare.queue.ReadingQueue
 import ir.sheibah.tweettranslateshare.share.ShareHelper
 import ir.sheibah.tweettranslateshare.viewmodel.ShareUiState
 import ir.sheibah.tweettranslateshare.viewmodel.ShareViewModel
@@ -129,10 +133,12 @@ fun TweetShareApp(vm: ShareViewModel) {
 fun HomeScreen(vm: ShareViewModel, onOpenSettings: () -> Unit) {
     val state by vm.state.collectAsState()
     var manualInput by rememberSaveable { mutableStateOf("") }
+    val snackbar = remember { SnackbarHostState() }
 
     AppBackground {
         Scaffold(
             containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
                     title = { Text("فرامرزیار", fontWeight = FontWeight.Bold) },
@@ -161,11 +167,13 @@ fun HomeScreen(vm: ShareViewModel, onOpenSettings: () -> Unit) {
             ) { s ->
                 Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     when (s) {
-                        ShareUiState.Empty -> EmptyContent(
-                            input = manualInput,
-                            onInputChange = { manualInput = it },
-                            onSubmit = { vm.submit(manualInput) },
-                        )
+                        ShareUiState.Empty -> HomeTabs(vm = vm, snackbar = snackbar) {
+                            EmptyContent(
+                                input = manualInput,
+                                onInputChange = { manualInput = it },
+                                onSubmit = { vm.submit(manualInput) },
+                            )
+                        }
                         is ShareUiState.Loading -> LoadingContent(s.step)
                         is ShareUiState.Error -> ErrorContent(
                             message = s.message,
@@ -635,6 +643,7 @@ private fun PreviewContent(
                                     preferredPackage = config.preferredPackage,
                                     sendPhotosSeparately = config.sendPhotosSeparately,
                                 )
+                                state.queueId?.let { ReadingQueue.get(context).markSent(it) }
                                 if (sendTextSeparately) {
                                     Toast.makeText(context, "متن در کلیپ‌بورد کپی شد؛ در ایتا paste کنید.", Toast.LENGTH_LONG).show()
                                 }
@@ -655,7 +664,9 @@ private fun PreviewContent(
 
         item {
             Appear(3) {
-                TextButton(onClick = onNewTweet, modifier = Modifier.fillMaxWidth()) { Text("توییت جدید") }
+                TextButton(onClick = onNewTweet, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (state.queueId != null) "بازگشت به صف" else "توییت جدید")
+                }
             }
         }
     }

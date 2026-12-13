@@ -35,8 +35,9 @@ The release signing key (`app/release.jks`) and its password are **intentionally
 
 The share target is an **invisible 1x1 window** (`ShareReceiverActivity`), so the app the tweet was shared from stays visible and usable. The main app window itself is fully opaque.
 
-- **Quick mode (default, Settings → حالت سرعتی):** with a working key everything runs in the background. One notification is shown and **replaced at every step** (fetching, translating, rendering), and at the end only the Android share sheet for Eitaa opens (card plus caption, with your default channel signature). The app asks for the notification permission once (Android 13+); without it the flow still works, just silently. If the share sheet cannot open at that moment (you left the app), a "card is ready" notification is shown; tap it to open the share sheet.
-- **Quick mode off:** a full waiting page, then the preview screen where you can edit the translation, add a note and change the signature.
+- **Three modes (Settings → حالت دریافت توییت):** quick (default), normal and reading (below).
+- **Quick mode (default):** with a working key everything runs in the background. One notification is shown and **replaced at every step** (fetching, translating, rendering), and at the end only the Android share sheet for Eitaa opens (card plus caption, with your default channel signature). The app asks for the notification permission once (Android 13+); without it the flow still works, just silently. If the share sheet cannot open at that moment (you left the app), a "card is ready" notification is shown; tap it to open the share sheet.
+- **Normal mode:** a full waiting page, then the preview screen where you can edit the translation, add a note and change the signature.
 - **No key, or the key does not work** (empty settings, bad key, quota, network): a **bottom panel opens over the app the tweet was shared from**. It only has one button, **ارسال دستی به هوش مصنوعی**. A ready-made prompt is already on the clipboard; the button opens the Android share sheet so you can send it to any AI chat app. Copy the answer and come back: if it has the requested format it is picked up from the clipboard automatically (Android only allows reading it while the panel is in the foreground), and the flow continues (quick mode: notifications and the share sheet; otherwise the preview). A plain answer without markers is also accepted right after you pressed the button when only one part is expected.
 
 Answer format requested from the AI (only the sections that need translation are requested):
@@ -47,6 +48,19 @@ Answer format requested from the AI (only the sections that need translation are
 [[QUOTE]]
 <Persian translation of the quoted tweet>
 ```
+
+### Reading mode (حالت توییت‌خوانی)
+
+Sharing a tweet only **queues** it (a short toast confirms it; nothing else opens, so you stay in X). The queue is stored on the phone and worked off in the background, one tweet at a time: fetch, then translate with your key.
+
+Open the app later to find the queue:
+- **صف انتظار / بایگانی / لینک جدید** tabs. Each card shows the status, the original, the translation and a **ارسال به ایتا** button (card is built on demand, then the Eitaa share sheet opens). **ویرایش** opens the usual preview screen (translation, note, signature) for that tweet.
+- **Swipe right** to archive (inside the archive: back to the queue), **swipe left** to delete. A snackbar offers **واگرد** (undo).
+- Tweets that were sent keep a "ارسال‌شده" chip; archive or delete them yourself.
+- **No key / key failed:** the tweet waits as "منتظر ترجمهٔ دستی". **ترجمه همه** copies one prompt with all of them as a JSON array and opens the share sheet for an AI app. The prompt says that every tweet must be translated independently of the others and asks for a JSON array back (`[{"id":1,"tweet":"…","quote":"…"}]`). Copy the answer, return to the app: it is applied automatically (or paste it in the sheet). Only complete items are applied; the rest stay waiting.
+- A tweet that is already Persian needs no translation and is ready at once. Sharing the same tweet twice is ignored.
+
+Background work runs while the app process is alive; if Android kills the process, unfinished tweets continue the next time the app opens.
 
 ## Preview screen
 

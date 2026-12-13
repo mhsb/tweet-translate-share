@@ -44,6 +44,7 @@ data class FxVideo(val thumbnail_url: String? = null)
 
 // ---- Domain model used by the rest of the app ----
 
+@Serializable
 data class TweetData(
     val id: String,
     val url: String,

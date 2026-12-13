@@ -1,7 +1,11 @@
 package ir.sheibah.tweettranslateshare.ui
 
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +53,7 @@ import ir.sheibah.tweettranslateshare.config.ApiFormat
 import ir.sheibah.tweettranslateshare.config.AppConfig
 import ir.sheibah.tweettranslateshare.config.AppSettings
 import ir.sheibah.tweettranslateshare.config.DEFAULT_PROMPT
+import ir.sheibah.tweettranslateshare.config.ShareMode
 import ir.sheibah.tweettranslateshare.translation.LlmClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -109,12 +114,24 @@ fun SettingsScreen(onBack: () -> Unit) {
                 ) {
                     Appear(0) {
                         SettingsSection(
-                            title = "حالت سرعتی",
-                            subtitle = "وقتی کلید درست کار می‌کند، ترجمه و ساخت کارت در پشت‌صحنه انجام می‌شود. فقط یک نوتیفیکیشن می‌آید که در هر مرحله جایگزین قبلی می‌شود و در پایان فقط پنجرهٔ ارسال به ایتا باز می‌شود. اگر خاموش باشد، همهٔ مراحل در صفحهٔ برنامه نشان داده می‌شود و می‌توانید پیش‌نمایش و توضیح را ویرایش کنید.",
+                            title = "حالت دریافت توییت",
+                            subtitle = "وقتی توییتی را از ایکس به اشتراک می‌گذارید، برنامه چه کند؟",
                         ) {
-                            SwitchRow("حالت سرعتی (پیش‌فرض: روشن)", f.quickMode) {
-                                form = f.copy(quickMode = it)
-                            }
+                            ModeOption(
+                                title = "حالت سرعتی (پیش‌فرض)",
+                                body = "ترجمه و ساخت کارت در پشت‌صحنه انجام می‌شود، یک نوتیفیکیشن مرحله‌ها را نشان می‌دهد و در پایان فقط پنجرهٔ ارسال به ایتا باز می‌شود.",
+                                selected = f.mode == ShareMode.QUICK,
+                            ) { form = f.copy(mode = ShareMode.QUICK) }
+                            ModeOption(
+                                title = "حالت عادی",
+                                body = "همهٔ مراحل در صفحهٔ برنامه نشان داده می‌شود و می‌توانید ترجمه، توضیح و امضا را پیش از ارسال ویرایش کنید.",
+                                selected = f.mode == ShareMode.NORMAL,
+                            ) { form = f.copy(mode = ShareMode.NORMAL) }
+                            ModeOption(
+                                title = "حالت توییت‌خوانی",
+                                body = "توییت‌ها فقط به صف اضافه و در پس‌زمینه ترجمه می‌شوند. بعد از پایان مطالعه به برنامه سر بزنید و هر کدام را به ایتا بفرستید، بایگانی کنید یا حذف کنید.",
+                                selected = f.mode == ShareMode.READING,
+                            ) { form = f.copy(mode = ShareMode.READING) }
                         }
                     }
 
@@ -312,6 +329,31 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         ) {
             Text(label, modifier = Modifier.weight(1f))
             Switch(checked = checked, onCheckedChange = onChange)
+        }
+    }
+}
+
+@Composable
+private fun ModeOption(title: String, body: String, selected: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val container by animateColorAsState(
+        targetValue = if (selected) c.primaryContainer else c.surfaceVariant.copy(alpha = 0.5f),
+        label = "modeBackground",
+    )
+    val shape = RoundedCornerShape(16.dp)
+    Surface(shape = shape, color = container, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+        ) {
+            RadioButton(selected = selected, onClick = onClick)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(body, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            }
         }
     }
 }

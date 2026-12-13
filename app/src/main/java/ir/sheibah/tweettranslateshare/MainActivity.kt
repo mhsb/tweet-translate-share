@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import ir.sheibah.tweettranslateshare.queue.ReadingQueue
 import ir.sheibah.tweettranslateshare.ui.TweetShareApp
 import ir.sheibah.tweettranslateshare.ui.TweetShareTheme
 import ir.sheibah.tweettranslateshare.viewmodel.ShareViewModel
@@ -16,6 +17,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Resume background translation of queued tweets (reading mode) after a process restart.
+        ReadingQueue.get(this)
         enableEdgeToEdge()
         // On rotation the ViewModel already holds the result; only handle the intent on a fresh start.
         if (savedInstanceState == null) handleIntent(intent)

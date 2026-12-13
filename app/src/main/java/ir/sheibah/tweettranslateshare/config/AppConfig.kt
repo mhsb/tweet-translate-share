@@ -8,6 +8,18 @@ import androidx.security.crypto.MasterKey
 
 enum class ApiFormat { OPENAI, ANTHROPIC }
 
+/** What happens when a tweet is shared to the app. */
+enum class ShareMode {
+    /** Background work with one replaceable notification; only the share sheet opens at the end. */
+    QUICK,
+
+    /** Full waiting page, then a preview screen where everything can be edited. */
+    NORMAL,
+
+    /** Tweets are queued, translated in the background and wait in the app's queue. */
+    READING,
+}
+
 const val DEFAULT_PROMPT =
     "Translate the tweet into natural, fluent Persian. Keep @mentions, #hashtags, URLs, numbers and " +
         "proper names unchanged (transliterate well-known names to Persian only if conventional). " +
@@ -32,12 +44,12 @@ data class AppConfig(
     val appendOriginalUrl: Boolean = false,
     /** Channel signature / join link etc., added at the very end of the Eitaa post (empty = nothing). */
     val postSignature: String = "",
-    /**
-     * Quick mode (default): when the key works, translate and build the card in the background with
-     * replaceable notifications and only open the final share sheet.
-     */
-    val quickMode: Boolean = true,
+    /** Default: quick mode. */
+    val mode: ShareMode = ShareMode.QUICK,
 ) {
+    val quickMode: Boolean
+        get() = mode == ShareMode.QUICK
+
     /** False when automatic translation cannot run, so the manual (copy/paste) mode is used. */
     val canTranslate: Boolean
         get() = baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank()
@@ -80,7 +92,9 @@ class AppSettings(context: Context) {
         sendPhotosSeparately = prefs.getBoolean(K_SEND_PHOTOS, false),
         appendOriginalUrl = prefs.getBoolean(K_APPEND_URL, false),
         postSignature = prefs.getString(K_SIGNATURE, "").orEmpty(),
-        quickMode = prefs.getBoolean(K_QUICK, true),
+        // The old boolean "quick mode" setting is migrated: true = QUICK, false = NORMAL.
+        mode = prefs.getString(K_MODE, null)?.let { name -> ShareMode.entries.firstOrNull { it.name == name } }
+            ?: if (prefs.getBoolean(K_QUICK, true)) ShareMode.QUICK else ShareMode.NORMAL,
     )
 
     fun save(config: AppConfig) {
@@ -97,7 +111,7 @@ class AppSettings(context: Context) {
             putBoolean(K_SEND_PHOTOS, config.sendPhotosSeparately)
             putBoolean(K_APPEND_URL, config.appendOriginalUrl)
             putString(K_SIGNATURE, config.postSignature)
-            putBoolean(K_QUICK, config.quickMode)
+            putString(K_MODE, config.mode.name)
         }
         secure.edit { putString(K_API_KEY, config.apiKey) }
     }
@@ -117,5 +131,6 @@ class AppSettings(context: Context) {
         const val K_APPEND_URL = "append_url"
         const val K_SIGNATURE = "post_signature"
         const val K_QUICK = "quick_mode"
+        const val K_MODE = "share_mode"
     }
 }

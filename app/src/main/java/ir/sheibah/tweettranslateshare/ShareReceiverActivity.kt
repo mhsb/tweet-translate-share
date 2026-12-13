@@ -23,6 +23,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import ir.sheibah.tweettranslateshare.config.AppConfig
 import ir.sheibah.tweettranslateshare.config.AppSettings
+import ir.sheibah.tweettranslateshare.config.ShareMode
+import ir.sheibah.tweettranslateshare.queue.Enqueue
+import ir.sheibah.tweettranslateshare.queue.ReadingQueue
+import ir.sheibah.tweettranslateshare.ui.fa
 import ir.sheibah.tweettranslateshare.share.ShareHelper
 import ir.sheibah.tweettranslateshare.ui.PanelHost
 import ir.sheibah.tweettranslateshare.ui.TweetShareTheme
@@ -136,7 +140,21 @@ class ShareReceiverActivity : ComponentActivity() {
     }
 
     private fun route(text: String, config: AppConfig) {
-        if (!config.quickMode && config.canTranslate) {
+        if (config.mode == ShareMode.READING) {
+            // Reading mode: just queue the tweet (translated in the background) and get out of the way.
+            val queue = ReadingQueue.get(this)
+            val message = when (queue.enqueue(text)) {
+                Enqueue.ADDED -> "به صف توییت‌خوانی اضافه شد (${queue.queuedCount().fa()} در صف)"
+                Enqueue.DUPLICATE -> "این توییت قبلاً در صف یا بایگانی هست"
+                Enqueue.INVALID -> "لینک توییت پیدا نشد"
+            }
+            Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+            pendingText = null
+            done = true
+            finish()
+            return
+        }
+        if (config.mode == ShareMode.NORMAL && config.canTranslate) {
             // Normal mode with a working key: the full app shows the waiting page and the preview.
             val intent = Intent(this, MainActivity::class.java)
                 .setAction(Intent.ACTION_SEND)
@@ -198,21 +216,7 @@ class ShareReceiverActivity : ComponentActivity() {
     /** The only thing the user sees at the end of quick mode: the share sheet. */
     private fun sendAndFinish(preview: ShareUiState.Preview) {
         done = true
-        val caption = preview.caption
-        val tooLong = caption.length > preview.config.captionLimit
-        // The clipboard always gets the full text, because Eitaa may ignore EXTRA_TEXT.
-        ShareHelper.copyToClipboard(this, caption)
-        ShareHelper.sendToEitaa(
-            activity = this,
-            cardFile = preview.cardFile,
-            photoFiles = preview.photoFiles,
-            text = if (tooLong) "" else caption,
-            preferredPackage = preview.config.preferredPackage,
-            sendPhotosSeparately = preview.config.sendPhotosSeparately,
-        )
-        if (tooLong) {
-            Toast.makeText(this, "متن در کلیپ‌بورد کپی شد؛ در ایتا paste کنید.", Toast.LENGTH_LONG).show()
-        }
+        ShareHelper.sendPost(this, preview)
         engine.notifier.cancel()
         finish()
     }

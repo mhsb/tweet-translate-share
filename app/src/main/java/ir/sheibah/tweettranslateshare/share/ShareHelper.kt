@@ -10,7 +10,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Parcelable
 import androidx.core.content.FileProvider
+import android.widget.Toast
 import ir.sheibah.tweettranslateshare.MainActivity
+import ir.sheibah.tweettranslateshare.viewmodel.ShareUiState
 import java.io.File
 
 object ShareHelper {
@@ -103,6 +105,28 @@ object ShareHelper {
             }
         }
         activity.startActivity(Intent.createChooser(buildIntent(), "ارسال به ایتا"))
+    }
+
+    /**
+     * Sends a finished post to Eitaa: the full caption always goes to the clipboard (Eitaa may ignore
+     * EXTRA_TEXT); when it is longer than the limit, the text is not attached and the user is told to paste.
+     */
+    fun sendPost(activity: Activity, preview: ShareUiState.Preview, forceSeparateText: Boolean = false) {
+        val caption = preview.caption
+        val tooLong = caption.length > preview.config.captionLimit
+        val separate = tooLong || forceSeparateText
+        copyToClipboard(activity, caption)
+        sendToEitaa(
+            activity = activity,
+            cardFile = preview.cardFile,
+            photoFiles = preview.photoFiles,
+            text = if (separate) "" else caption,
+            preferredPackage = preview.config.preferredPackage,
+            sendPhotosSeparately = preview.config.sendPhotosSeparately,
+        )
+        if (separate) {
+            Toast.makeText(activity, "متن در کلیپ‌بورد کپی شد؛ در ایتا paste کنید.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun uriFor(context: Context, file: File): Uri =

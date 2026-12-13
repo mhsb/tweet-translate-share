@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import ir.sheibah.tweettranslateshare.config.AppConfig
 import ir.sheibah.tweettranslateshare.data.TweetData
+import ir.sheibah.tweettranslateshare.queue.QueueItem
+import ir.sheibah.tweettranslateshare.queue.ReadingQueue
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
@@ -47,6 +49,8 @@ sealed interface ShareUiState {
         val description: String = "",
         /** Channel signature for this post; starts as the default from Settings, editable per post. */
         val signature: String = "",
+        /** Set when this post comes from the reading queue. */
+        val queueId: String? = null,
     ) : ShareUiState {
         /** The full Eitaa post: translation, note, optional tweet URL, signature (last). */
         val caption: String
@@ -72,6 +76,12 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = ShareEngine.get(app)
 
     val state: StateFlow<ShareUiState> = engine.state
+
+    val queue: ReadingQueue = ReadingQueue.get(app)
+
+    fun openQueued(item: QueueItem) = engine.openQueued(item)
+
+    suspend fun previewFor(item: QueueItem): ShareUiState.Preview? = engine.previewFor(item)
 
     /** Tweet link from the share sheet or pasted in the app: the normal, visible flow. */
     fun submit(input: String) = engine.submit(input, quick = false, panelHint = false)
