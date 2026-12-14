@@ -1,9 +1,13 @@
 package ir.inarobeg.app
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,8 +21,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -45,6 +47,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,14 +73,15 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Page(title: String, vm: AppVm, content: @Composable (PaddingValues) -> Unit) {
+fun Page(title: String, vm: AppVm, tab: Boolean = false, content: @Composable (PaddingValues) -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = if (tab) NoInsets else ScaffoldDefaults.contentWindowInsets,
         topBar = {
             TopAppBar(
-                title = { Text(title, fontWeight = FontWeight.Bold) },
+                title = { Text(title, fontWeight = FontWeight.Bold, maxLines = 1) },
                 navigationIcon = {
-                    IconButton(onClick = { vm.screen = Screen.Main }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
+                    if (!tab) IconButton(onClick = { vm.screen = Screen.Main }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
                 },
             )
         },
@@ -88,7 +93,7 @@ private fun Page(title: String, vm: AppVm, content: @Composable (PaddingValues) 
 @Composable
 fun HistoryScreen(vm: AppVm) {
     var open by remember { mutableStateOf<Long?>(null) }
-    Page("تاریخچه‌ی خرید", vm) { pad ->
+    Page("تاریخچه‌ی خرید", vm, tab = true) { pad ->
         if (vm.trips.isEmpty()) {
             Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("هنوز خریدی ثبت نشده.", style = MaterialTheme.typography.bodyLarge)
@@ -162,11 +167,12 @@ fun ChatScreen(vm: AppVm) {
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = NoInsets,
         topBar = { ChatBar(vm) },
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
                 Row(
-                    Modifier.navigationBarsPadding().imePadding().padding(8.dp),
+                    Modifier.padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OutlinedTextField(
@@ -223,9 +229,6 @@ fun ChatScreen(vm: AppVm) {
 private fun ChatBar(vm: AppVm) {
     TopAppBar(
         title = { Text("گفتگوی ${vm.active?.name ?: ""}", fontWeight = FontWeight.Bold, maxLines = 1) },
-        navigationIcon = {
-            IconButton(onClick = { vm.screen = Screen.Main }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "بازگشت") }
-        },
     )
 }
 
@@ -240,6 +243,7 @@ fun MembersScreen(vm: AppVm) {
     var rename by remember { mutableStateOf(false) }
     var leave by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Member?>(null) }
 
     Page("اعضای لیست", vm) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -252,6 +256,9 @@ fun MembersScreen(vm: AppVm) {
                             Text(m.email, style = MaterialTheme.typography.bodySmall, modifier = Modifier)
                         }
                         Text(if (m.role == "owner") "سازنده" else "عضو", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        if (isOwner && m.id != vm.user?.id) {
+                            TextButton(onClick = { removing = m }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+                        }
                     }
                 }
             }
@@ -294,6 +301,9 @@ fun MembersScreen(vm: AppVm) {
             }
         }
     }
+    removing?.let { m ->
+        ConfirmDialog("حذف عضو", "«${m.name}» از این لیست خارج شود؟", "حذف", { removing = null; vm.removeMember(m) }, { removing = null })
+    }
     if (rename) PromptDialog("تغییر نام لیست", "نام جدید", "ذخیره", initial = l?.name ?: "", onConfirm = { rename = false; vm.renameList(it) }, onDismiss = { rename = false })
     if (leave) ConfirmDialog("ترک لیست", "از این لیست خارج می‌شوید.", "ترک", { leave = false; vm.leaveList() }, { leave = false })
     if (delete) ConfirmDialog("حذف لیست", "لیست با همه‌ی کالاها و تاریخچه‌اش برای همه‌ی اعضا پاک می‌شود. مطمئنید؟", "حذف", { delete = false; vm.deleteList() }, { delete = false })
@@ -308,6 +318,10 @@ fun AccountScreen(vm: AppVm) {
     var out by remember { mutableStateOf(false) }
     var del by remember { mutableStateOf(false) }
     var fb by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) vm.setNotify(true) else vm.toast("بدون اجازه‌ی اعلان، خبری نمی‌رسد.")
+    }
     Page("حساب من", vm) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(u?.email ?: "", style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr))
@@ -320,6 +334,24 @@ fun AccountScreen(vm: AppVm) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
             Button(onClick = { vm.changePassword(pass); pass = "" }, enabled = pass.length >= 6) { Text("تغییر رمز") }
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("اعلان پیام و کالای جدید", fontWeight = FontWeight.Bold)
+                    Text(
+                        "هر ۱۵ تا ۳۰ دقیقه یک‌بار بررسی می‌شود (بدون نیاز به سرویس گوگل). فوری نیست.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = vm.notifyOn,
+                    onCheckedChange = { on ->
+                        if (!on) vm.setNotify(false)
+                        else if (Build.VERSION.SDK_INT >= 33 && !Notify.canPost(ctx)) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else vm.setNotify(true)
+                    },
+                )
+            }
             HorizontalDivider()
             OutlinedButton(onClick = { fb = true }, modifier = Modifier.fillMaxWidth()) { Text("ارسال نظر یا گزارش مشکل") }
             OutlinedButton(onClick = { out = true }, modifier = Modifier.fillMaxWidth()) { Text("خروج از حساب") }

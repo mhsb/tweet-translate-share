@@ -53,3 +53,8 @@ fun parseTripItem(o: JSONObject) = TripItem(
     if (o.isNull("item_id")) null else o.getLong("item_id"),
     o.getString("name"), o.s("shelf"), o.d("quantity", 1.0), o.d("unit_price"), o.b("bought"),
 )
+
+data class PricePoint(val itemId: Long, val price: Double, val at: String)
+data class PriceTrend(val up: Boolean, val pct: Int)
+
+fun parsePricePoint(o: JSONObject) = PricePoint(o.getLong("item_id"), o.d("price"), o.getString("recorded_at"))

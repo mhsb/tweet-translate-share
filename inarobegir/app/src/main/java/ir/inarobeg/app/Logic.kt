@@ -90,6 +90,26 @@ private fun toJalali(gy: Int, gm: Int, gd: Int): Triple<Int, Int, Int> {
 
 private val TEHRAN = ZoneId.of("Asia/Tehran")
 
+fun jalaliOf(iso: String): Triple<Int, Int, Int>? = try {
+    val z = Instant.parse(iso).atZone(TEHRAN)
+    toJalali(z.year, z.monthValue, z.dayOfMonth)
+} catch (e: Exception) {
+    null
+}
+
+fun monthLabel(jy: Int, jm: Int): String = faDigits("${MONTHS[jm - 1]} $jy")
+
+fun fmtDay(iso: String): String {
+    val j = jalaliOf(iso) ?: return iso
+    return faDigits("${j.third} ${MONTHS[j.second - 1]} ${j.first}")
+}
+
+fun epochOf(iso: String): Long? = try {
+    Instant.parse(iso).toEpochMilli()
+} catch (e: Exception) {
+    null
+}
+
 fun fmtDate(iso: String): String = try {
     val z = Instant.parse(iso).atZone(TEHRAN)
     val (jy, jm, jd) = toJalali(z.year, z.monthValue, z.dayOfMonth)
@@ -107,6 +127,7 @@ fun fmtTime(iso: String): String = try {
 
 private val ISO_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
 fun nowIso(): String = ISO_FMT.format(Instant.now())
+fun isoDaysAgo(days: Long): String = ISO_FMT.format(Instant.now().minusSeconds(days * 86400))
 
 private val SHELF_GUESS: Map<String, List<String>> = mapOf(
     "لبنیات" to listOf("شیر", "ماست", "پنیر", "کره", "خامه", "دوغ", "کشک", "بستنی", "سرشیر", "کفیر"),

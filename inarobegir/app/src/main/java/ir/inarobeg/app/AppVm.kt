@@ -19,12 +19,13 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class Screen { Main, History, Chat, Members, Account }
+enum class Screen { Main, Chat, Report, History, Members, Account }
 
 class Snack(val text: String, val label: String? = null, val action: (() -> Unit)? = null)
 
 class AppVm(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("inaro", Context.MODE_PRIVATE)
+    private val ctx: Context = app
 
     var booting by mutableStateOf(true)
     var bootError by mutableStateOf<String?>(null)
@@ -41,6 +42,17 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var trips by mutableStateOf<List<Trip>>(emptyList())
     val tripItems = mutableStateMapOf<Long, List<TripItem>>()
 
+    var report by mutableStateOf<Report?>(null)
+    var reportRange by mutableStateOf(RepRange.D90)
+    var reportLoading by mutableStateOf(false)
+    var reportError by mutableStateOf(false)
+    var reportItem by mutableStateOf<String?>(null)
+    var priceHist by mutableStateOf<Map<Long, List<PricePoint>>>(emptyMap())
+    var offline by mutableStateOf(false)
+    var refreshing by mutableStateOf(false)
+    var groupByShelf by mutableStateOf(prefs.getBoolean("group", true))
+    var notifyOn by mutableStateOf(prefs.getBoolean("notify", false))
+
     var screen by mutableStateOf(Screen.Main)
     var loading by mutableStateOf(false)
     var snack by mutableStateOf<Snack?>(null)
@@ -51,10 +63,45 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private var sinceDel: String? = null
     private var readAt: String? = null
     private var pollJob: Job? = null
+    private var reportSeq = 0
+    private var needsReload = false
 
     // ---------- helpers ----------
     private fun say(t: String, label: String? = null, action: (() -> Unit)? = null) {
         snack = Snack(t, label, action)
+    }
+
+    fun toast(t: String) = say(t)
+
+    private fun persistUser(u: User) {
+        prefs.edit().putString("uid", u.id)
+            .putString("c_user", JSONObject().put("id", u.id).put("email", u.email).put("name", u.name).toString())
+            .apply()
+    }
+
+    /** Last data seen, so the app opens without a connection (read-only). */
+    private fun restoreCache(): Boolean {
+        val cu = prefs.getString("c_user", null) ?: return false
+        return try {
+            val o = JSONObject(cu)
+            user = User(o.getString("id"), o.getString("email"), o.getString("name"))
+            val la = JSONArray(prefs.getString("c_lists", null) ?: "[]")
+            lists = (0 until la.length()).map { parseList(la.getJSONObject(it)) }
+            val wanted = prefs.getLong("active", -1L)
+            val pick = lists.firstOrNull { it.id == wanted } ?: lists.firstOrNull()
+            active = pick
+            if (pick != null) {
+                val ia = JSONArray(prefs.getString("c_items_${pick.id}", null) ?: "[]")
+                val sa = JSONArray(prefs.getString("c_shelves_${pick.id}", null) ?: "[]")
+                items = (0 until ia.length()).map { parseItem(ia.getJSONObject(it)) }
+                shelves = (0 until sa.length()).map { parseShelf(sa.getJSONObject(it)) }
+            }
+            offline = true
+            needsReload = true
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun launchSafe(block: suspend () -> Unit): Job = viewModelScope.launch {
@@ -96,10 +143,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 val u = Api.me()
                 if (u == null) clearSession() else {
                     user = u
+                    persistUser(u)
                     afterLogin()
                 }
             } catch (e: ApiException) {
-                if (e.code == "network") bootError = e.message else clearSession()
+                if (e.code == "network") {
+                    if (!restoreCache()) bootError = e.message
+                } else {
+                    clearSession()
+                }
             }
             booting = false
         }
@@ -108,8 +160,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun retryBoot() = boot()
 
     private fun clearSession() {
-        prefs.edit().remove("token").apply()
+        prefs.edit().remove("token").remove("uid").remove("c_user").remove("c_lists").apply()
+        Notify.cancel(ctx)
         Api.token = null
+        report = null; priceHist = emptyMap(); offline = false; needsReload = false
         user = null
         lists = emptyList(); active = null; items = emptyList(); shelves = emptyList()
         members = emptyList(); msgs = emptyList(); trips = emptyList(); tripItems.clear()
@@ -126,7 +180,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private fun finishAuth(r: Pair<User, String>) {
         Api.token = r.second
         prefs.edit().putString("token", r.second).apply()
+        persistUser(r.first)
         user = r.first
+        if (notifyOn) Notify.schedule(ctx)
     }
 
     fun signIn(email: String, pass: String) {
@@ -196,6 +252,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val arr = Api.select("lists", order = listOf("id" to true))
         val all = (0 until arr.length()).map { parseList(arr.getJSONObject(it)) }
         lists = all
+        prefs.edit().putString("c_lists", arr.toString()).apply()
         val wanted = prefs.getLong("active", -1L)
         val pick = all.firstOrNull { it.id == wanted } ?: all.firstOrNull()
         if (pick == null) {
@@ -216,6 +273,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         prefs.edit().putLong("active", l.id).apply()
         items = emptyList(); shelves = emptyList(); msgs = emptyList(); members = emptyList()
         trips = emptyList(); tripItems.clear()
+        report = null; priceHist = emptyMap()
         unread = 0
         lastRev = -1L; chatRev = -1L; readAt = null
         sinceDel = nowIso()
@@ -230,14 +288,154 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun loadListData(l: ListInfo) {
-        val (its, shs) = coroutineScope {
-            val a = async { Api.select("items", flt(Triple("list_id", "eq", l.id))) }
-            val b = async { Api.select("shelves", flt(Triple("list_id", "eq", l.id))) }
-            a.await() to b.await()
+        val f = flt(Triple("list_id", "eq", l.id))
+        val (its, shs, ph) = coroutineScope {
+            val a = async { Api.select("items", f) }
+            val b = async { Api.select("shelves", f) }
+            val c = async { Api.select("price_history", f, order = listOf("id" to false), limit = 1000) }
+            Triple(a.await(), b.await(), c.await())
         }
         if (active?.id != l.id) return
         items = (0 until its.length()).map { parseItem(its.getJSONObject(it)) }
         shelves = (0 until shs.length()).map { parseShelf(shs.getJSONObject(it)) }
+        priceHist = (0 until ph.length()).map { parsePricePoint(ph.getJSONObject(it)) }
+            .reversed().groupBy { it.itemId }
+        prefs.edit().putString("c_items_${l.id}", its.toString()).putString("c_shelves_${l.id}", shs.toString()).apply()
+    }
+
+    fun trendOf(item: Item): PriceTrend? {
+        val h = priceHist[item.id] ?: return null
+        if (h.size < 2) return null
+        val cur = h[h.size - 1].price
+        val prev = h[h.size - 2].price
+        if (cur == prev) return null
+        val pct = if (prev > 0) Math.round(Math.abs(cur - prev) / prev * 100).toInt() else 0
+        return PriceTrend(cur > prev, pct)
+    }
+
+    fun refreshManual() {
+        val l = active ?: return
+        viewModelScope.launch {
+            refreshing = true
+            try { loadListData(l) } catch (e: ApiException) { say(e.message ?: "خطا") } finally { refreshing = false }
+        }
+    }
+
+    fun toggleGroup() {
+        groupByShelf = !groupByShelf
+        prefs.edit().putBoolean("group", groupByShelf).apply()
+    }
+
+    fun setNotify(on: Boolean) {
+        notifyOn = on
+        prefs.edit().putBoolean("notify", on).apply()
+        if (on) Notify.schedule(ctx) else Notify.cancel(ctx)
+    }
+
+    fun go(s: Screen) {
+        screen = s
+        when (s) {
+            Screen.Chat -> markRead()
+            Screen.History -> loadTrips()
+            Screen.Report -> loadReport(reportRange)
+            else -> {}
+        }
+    }
+
+    // ---------- shelves ----------
+    fun addShelf(name: String) = launchSafe {
+        val l = active ?: return@launchSafe
+        val n = name.trim().take(190)
+        if (n.isEmpty()) return@launchSafe
+        if (shelves.any { normName(it.name) == normName(n) }) {
+            say("این قفسه از قبل هست.")
+            return@launchSafe
+        }
+        Api.insert(
+            "shelves",
+            listOf(obj("list_id" to l.id, "name" to n, "sort_order" to ((shelves.maxOfOrNull { it.sort } ?: 0.0) + 1), "hidden" to false))
+        )
+        loadListData(l)
+    }
+
+    fun renameShelf(s: Shelf, name: String) = launchSafe {
+        val l = active ?: return@launchSafe
+        val n = name.trim().take(190)
+        if (n.isEmpty() || n == s.name) return@launchSafe
+        Api.update("shelves", obj("name" to n), flt(Triple("id", "eq", s.id)))
+        Api.update(
+            "items", obj("shelf" to n, "updated_at" to nowIso()),
+            flt(Triple("list_id", "eq", l.id), Triple("shelf", "eq", s.name))
+        )
+        loadListData(l)
+    }
+
+    fun toggleShelfHidden(s: Shelf) = launchSafe {
+        val l = active ?: return@launchSafe
+        Api.update("shelves", obj("hidden" to !s.hidden), flt(Triple("id", "eq", s.id)))
+        loadListData(l)
+    }
+
+    fun moveShelf(s: Shelf, dir: Int) = launchSafe {
+        val l = active ?: return@launchSafe
+        val sorted = shelves.sortedWith(compareBy<Shelf>({ it.sort }, { it.name }))
+        val i = sorted.indexOfFirst { it.id == s.id }
+        val j = i + dir
+        if (i < 0 || j < 0 || j >= sorted.size) return@launchSafe
+        val m = sorted.toMutableList()
+        m.removeAt(i)
+        m.add(j, s)
+        m.forEachIndexed { idx, sh ->
+            val want = (idx + 1).toDouble()
+            if (sh.sort != want) Api.update("shelves", obj("sort_order" to want), flt(Triple("id", "eq", sh.id)))
+        }
+        loadListData(l)
+    }
+
+    fun deleteShelf(s: Shelf) = launchSafe {
+        val l = active ?: return@launchSafe
+        Api.update(
+            "items", obj("shelf" to null, "updated_at" to nowIso()),
+            flt(Triple("list_id", "eq", l.id), Triple("shelf", "eq", s.name))
+        )
+        Api.delete("shelves", flt(Triple("id", "eq", s.id)))
+        loadListData(l)
+    }
+
+    fun removeMember(m: Member) = launchSafe {
+        val l = active ?: return@launchSafe
+        Api.delete("list_members", flt(Triple("list_id", "eq", l.id), Triple("user_id", "eq", m.id)))
+        loadMembersNow(l)
+        say("${m.name} از لیست خارج شد.")
+    }
+
+    // ---------- reports ----------
+    fun loadReport(range: RepRange = reportRange) {
+        reportRange = range
+        val l = active ?: return
+        val seq = ++reportSeq
+        viewModelScope.launch {
+            reportLoading = true
+            reportError = false
+            try {
+                val fl = mutableListOf<Flt>(Triple("list_id", "eq", l.id), Triple("bought", "eq", true))
+                range.days?.let { fl.add(Triple("sessions.ended_at", "gte", isoDaysAgo(it))) }
+                val rows = Api.selectAll(
+                    "session_items", flt(*fl.toTypedArray()),
+                    columns = "*,sessions!inner(ended_at)", order = listOf("id" to true),
+                )
+                if (seq != reportSeq) return@launch
+                val r = buildReport(rows)
+                report = r
+                if (r.trend.none { it.key == reportItem }) reportItem = r.trend.firstOrNull()?.key
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (seq == reportSeq) { reportError = true; report = null }
+            } finally {
+                if (seq == reportSeq) reportLoading = false
+            }
+        }
     }
 
     private suspend fun loadMembersNow(l: ListInfo) {
@@ -596,6 +794,17 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun stopPolling() {
         pollJob?.cancel()
         pollJob = null
+        saveNotifySnapshot()
+    }
+
+    /** What the user has seen, so the background check only announces newer things. */
+    private fun saveNotifySnapshot() {
+        val l = active ?: return
+        if (user == null) return
+        val e = prefs.edit()
+        msgs.maxOfOrNull { it.id }?.let { e.putLong("n_msg_${l.id}", it) }
+        e.putStringSet("n_items_${l.id}", items.filter { it.inList }.map { it.id.toString() }.toSet())
+        e.apply()
     }
 
     private suspend fun pollOnce() {
@@ -604,6 +813,12 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         try {
             val o = Api.poll(l.id, chatRev, msgs.maxOfOrNull { it.id } ?: 0L, sinceDel)
             if (active?.id != l.id) return
+            if (offline) offline = false
+            if (needsReload) {
+                needsReload = false
+                loadLists()
+                return
+            }
             val rev = o.optLong("rev")
             if (rev != lastRev) {
                 lastRev = rev
@@ -631,8 +846,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: ApiException) {
+            if (e.code == "network") offline = true
+            else if (e.message?.contains("نشست شما") == true) clearSession()
         } catch (e: Exception) {
-            // short network hiccups are silent
+            // short hiccups are silent
         }
     }
 

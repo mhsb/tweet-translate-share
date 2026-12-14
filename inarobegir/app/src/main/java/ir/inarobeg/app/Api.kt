@@ -123,9 +123,11 @@ object Api {
         filters: JSONArray = JSONArray(),
         order: List<Pair<String, Boolean>> = emptyList(),
         limit: Int? = null,
+        columns: String = "*",
+        range: Pair<Int, Int>? = null,
     ): JSONArray {
         val r = q(table, "select") {
-            put("columns", "*")
+            put("columns", columns)
             put("filters", filters)
             if (order.isNotEmpty()) {
                 val o = JSONArray()
@@ -133,8 +135,27 @@ object Api {
                 put("order", o)
             }
             if (limit != null) put("limit", limit)
+            if (range != null) put("range", JSONArray().put(range.first).put(range.second))
         }
         return r.optJSONArray("data") ?: JSONArray()
+    }
+
+    /** Reads every row (the server returns at most 1000 per call). */
+    suspend fun selectAll(
+        table: String,
+        filters: JSONArray = JSONArray(),
+        columns: String = "*",
+        order: List<Pair<String, Boolean>> = emptyList(),
+    ): JSONArray {
+        val out = JSONArray()
+        var from = 0
+        while (from < 30000) {
+            val d = select(table, filters, order, null, columns, from to (from + 999))
+            for (i in 0 until d.length()) out.put(d.get(i))
+            if (d.length() < 1000) break
+            from += 1000
+        }
+        return out
     }
 
     suspend fun insert(table: String, rows: List<JSONObject>): JSONArray {
