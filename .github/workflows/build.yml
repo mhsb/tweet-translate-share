@@ -6,6 +6,8 @@ on:
     paths-ignore:
       - 'inarobegir/**'
       - '.github/workflows/inarobegir.yml'
+      - 'reelsyar/**'
+      - '.github/workflows/reelsyar.yml'
   workflow_dispatch:
 
 permissions:
