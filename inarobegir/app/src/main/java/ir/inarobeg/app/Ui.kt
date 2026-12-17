@@ -1,7 +1,19 @@
 package ir.inarobeg.app
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -40,6 +52,7 @@ fun InaroTheme(content: @Composable () -> Unit) {
             background = Color(0xFF111218), onBackground = Color(0xFFE6E6EE),
             surface = Color(0xFF111218), onSurface = Color(0xFFE6E6EE),
             surfaceVariant = Color(0xFF2A2B36), onSurfaceVariant = Color(0xFFC6C6D2),
+            surfaceContainerLowest = Color(0xFF1B1C26),
         )
     } else {
         lightColorScheme(
@@ -49,6 +62,7 @@ fun InaroTheme(content: @Composable () -> Unit) {
             background = Color(0xFFF7F7FB), onBackground = Color(0xFF1B1B24),
             surface = Color(0xFFF7F7FB), onSurface = Color(0xFF1B1B24),
             surfaceVariant = Color(0xFFE9E9F2), onSurfaceVariant = Color(0xFF45464F),
+            surfaceContainerLowest = Color.White,
         )
     }
     MaterialTheme(colorScheme = scheme) {
@@ -127,6 +141,53 @@ val BarChartIcon: ImageVector by lazy {
             moveTo(5f, 9.2f); horizontalLineToRelative(3f); verticalLineTo(19f); horizontalLineTo(5f); close()
             moveTo(10.6f, 5f); horizontalLineToRelative(2.8f); verticalLineTo(19f); horizontalLineToRelative(-2.8f); close()
             moveTo(16.2f, 13f); horizontalLineToRelative(2.8f); verticalLineTo(19f); horizontalLineToRelative(-2.8f); close()
+        }
+    }
+}
+
+
+@Composable
+fun brandBrush(): Brush {
+    val dark = isSystemInDarkTheme()
+    return Brush.linearGradient(
+        if (dark) listOf(Color(0xFF4338CA), Color(0xFF6D28D9)) else listOf(Color(0xFF4F46E5), Color(0xFF8B5CF6))
+    )
+}
+
+/** Primary action: gradient pill with a soft shadow. */
+@Composable
+fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier.height(50.dp).shadow(if (enabled) 6.dp else 0.dp, shape, clip = false)
+            .clip(shape).background(brandBrush()).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Color.White.copy(alpha = if (enabled) 1f else 0.6f), fontWeight = FontWeight.Bold)
+    }
+}
+
+private val SHELF_COLORS = listOf(
+    Color(0xFF6366F1), Color(0xFF10B981), Color(0xFFF59E0B), Color(0xFFEF4444),
+    Color(0xFF06B6D4), Color(0xFFEC4899), Color(0xFF8B5CF6), Color(0xFF84CC16),
+)
+
+/** A stable accent colour per shelf name. */
+fun shelfColor(name: String?): Color {
+    val k = name?.trim().orEmpty()
+    if (k.isEmpty()) return Color(0xFF9CA3AF)
+    return SHELF_COLORS[Math.floorMod(normName(k).hashCode(), SHELF_COLORS.size)]
+}
+
+/** Six dots: the "hold and drag" handle. */
+@Composable
+fun DragDots(modifier: Modifier = Modifier, color: Color = Color(0xFF9CA3AF)) {
+    Canvas(modifier.size(width = 18.dp, height = 24.dp)) {
+        val r = 2.2.dp.toPx()
+        for (cx in listOf(size.width * 0.28f, size.width * 0.72f)) {
+            for (cy in listOf(size.height * 0.2f, size.height * 0.5f, size.height * 0.8f)) {
+                drawCircle(color, r, Offset(cx, cy))
+            }
         }
     }
 }

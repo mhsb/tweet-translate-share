@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class Screen { Main, Chat, Report, History, Members, Account }
+enum class Screen { Main, Chat, Report, History, Members, Account, Admin }
 
 class Snack(val text: String, val label: String? = null, val action: (() -> Unit)? = null)
 
@@ -54,6 +54,12 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var notifyOn by mutableStateOf(prefs.getBoolean("notify", false))
 
     var screen by mutableStateOf(Screen.Main)
+    var isAdmin by mutableStateOf(false)
+    var adminUsers by mutableStateOf<List<AdminUser>>(emptyList())
+    var adminTotal by mutableIntStateOf(0)
+    var adminBusy by mutableStateOf(false)
+    var recoveryToken by mutableStateOf<String?>(null)
+    var showPaper by mutableStateOf(false)
     var loading by mutableStateOf(false)
     var snack by mutableStateOf<Snack?>(null)
 
@@ -168,11 +174,13 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         lists = emptyList(); active = null; items = emptyList(); shelves = emptyList()
         members = emptyList(); msgs = emptyList(); trips = emptyList(); tripItems.clear()
         unread = 0
+        isAdmin = false; adminUsers = emptyList(); showPaper = false
         screen = Screen.Main
     }
 
     private suspend fun afterLogin() {
         loadLists()
+        isAdmin = try { Api.rpc("is_app_admin") == true } catch (e: Exception) { false }
         val tok = pendingJoin
         if (tok != null) joinNow(tok)
     }
@@ -217,6 +225,79 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun forgot(email: String) = launchSafe {
         Api.forgot(email.trim())
         say("اگر این ایمیل ثبت‌نام شده باشد، لینک بازیابی برایش ارسال شد.")
+    }
+
+    fun startRecovery(token: String) { recoveryToken = token }
+
+    fun cancelRecovery() { recoveryToken = null }
+
+    fun recover(pass: String) {
+        val t = recoveryToken ?: return
+        viewModelScope.launch {
+            authBusy = true
+            try {
+                finishAuth(Api.recover(t, pass))
+                recoveryToken = null
+                afterLogin()
+                say("رمز عوض شد و وارد شدید.")
+            } catch (e: ApiException) {
+                say(e.message ?: "خطا")
+            } finally {
+                authBusy = false
+            }
+        }
+    }
+
+    // ---------- admin: users ----------
+    fun loadAdminUsers(q: String, more: Boolean = false) = launchSafe {
+        adminBusy = true
+        try {
+            val off = if (more) adminUsers.size else 0
+            val d = Api.rpc("admin_users", obj("q" to q, "limit" to 30, "offset" to off)) as? JSONObject ?: return@launchSafe
+            val arr = d.getJSONArray("users")
+            val got = (0 until arr.length()).map { parseAdminUser(arr.getJSONObject(it)) }
+            adminUsers = if (more) adminUsers + got else got
+            adminTotal = d.optInt("total")
+        } finally {
+            adminBusy = false
+        }
+    }
+
+    fun adminAct(u: AdminUser, action: String, password: String? = null, onLink: ((String) -> Unit)? = null) = launchSafe {
+        val args = obj("user_id" to u.id, "action" to action)
+        if (password != null) args.put("password", password)
+        val r = Api.rpc("admin_user_set", args) as? JSONObject
+        when (action) {
+            "reset_link" -> onLink?.invoke(r?.optString("link").orEmpty())
+            "delete" -> {
+                adminUsers = adminUsers.filter { it.id != u.id }
+                adminTotal = maxOf(0, adminTotal - 1)
+                say("حساب حذف شد.")
+            }
+            else -> {
+                r?.optJSONObject("user")?.let { nu -> adminUsers = adminUsers.map { if (it.id == u.id) parseAdminUser(nu) else it } }
+                say(if (action == "set_password") "رمز موقت ثبت شد." else "انجام شد.")
+            }
+        }
+    }
+
+    // ---------- frequent items / ordering ----------
+    fun freq(i: Item): Int = priceHist[i.id]?.size ?: 0
+
+    fun reorder(ordered: List<Item>) = launchSafe {
+        val l = active ?: return@launchSafe
+        try {
+            ordered.forEachIndexed { idx, it ->
+                val n = (idx + 1).toDouble()
+                if (it.sort != n) {
+                    patchLocal(it.id) { x -> x.copy(sort = n) }
+                    Api.update("items", obj("sort_order" to n, "updated_at" to nowIso()), flt(Triple("id", "eq", it.id)))
+                }
+            }
+        } catch (e: Exception) {
+            loadListData(l)
+            throw e
+        }
     }
 
     fun signOut() {
@@ -520,21 +601,21 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- items ----------
-    fun addItem(raw: String) = launchSafe {
+    fun addItem(raw: String, qty: Double = 1.0) = launchSafe {
         val l = active ?: return@launchSafe
         val n = raw.trim().take(190)
         if (n.isEmpty()) return@launchSafe
         val key = normName(n)
         val ex = items.firstOrNull { normName(it.name) == key }
         if (ex != null) {
-            addExistingNow(ex)
+            addExistingNow(ex, qty)
             return@launchSafe
         }
         Api.insert(
             "items",
             listOf(
                 obj(
-                    "list_id" to l.id, "name" to n, "last_price" to 0.0, "quantity" to 1.0,
+                    "list_id" to l.id, "name" to n, "last_price" to 0.0, "quantity" to qty,
                     "is_checked" to false, "in_list" to true, "sort_order" to nextOrder(),
                     "shelf" to guessShelf(n, shelves),
                 )
@@ -545,7 +626,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     fun addExisting(item: Item) = launchSafe { addExistingNow(item) }
 
-    private suspend fun addExistingNow(item: Item) {
+    private suspend fun addExistingNow(item: Item, qty: Double = 1.0) {
         val l = active ?: return
         if (item.inList) {
             if (item.checked) {
@@ -558,7 +639,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         }
         Api.update(
             "items",
-            obj("in_list" to true, "is_checked" to false, "quantity" to 1.0, "sort_order" to nextOrder(), "updated_at" to nowIso()),
+            obj("in_list" to true, "is_checked" to false, "quantity" to qty, "sort_order" to nextOrder(), "updated_at" to nowIso()),
             flt(Triple("id", "eq", item.id))
         )
         loadListData(l)

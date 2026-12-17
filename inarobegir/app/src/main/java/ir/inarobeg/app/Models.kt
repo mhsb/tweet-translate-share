@@ -18,6 +18,23 @@ data class TripItem(
     val price: Double, val bought: Boolean,
 )
 
+data class AdminUser(
+    val id: String, val email: String, val name: String, val createdAt: String?, val lastActive: String?,
+    val owned: Int, val member: Int, val admin: Boolean, val blocked: Boolean,
+)
+
+fun JSONObject.flag(k: String): Boolean = when (val v = opt(k)) {
+    is Boolean -> v
+    is Number -> v.toInt() != 0
+    is String -> v == "1" || v == "true"
+    else -> false
+}
+
+fun parseAdminUser(o: JSONObject) = AdminUser(
+    o.getString("id"), o.getString("email"), o.s("name").orEmpty(), o.s("created_at"), o.s("last_active"),
+    o.optInt("lists_owned"), o.optInt("lists_member"), o.flag("is_admin"), o.flag("blocked"),
+)
+
 fun JSONObject.s(k: String): String? = if (isNull(k)) null else getString(k)
 fun JSONObject.d(k: String, def: Double = 0.0): Double = if (isNull(k)) def else optDouble(k, def)
 fun JSONObject.b(k: String): Boolean = optBoolean(k, false)

@@ -353,6 +353,9 @@ fun AccountScreen(vm: AppVm) {
                 )
             }
             HorizontalDivider()
+            if (vm.isAdmin) {
+                OutlinedButton(onClick = { vm.screen = Screen.Admin }, modifier = Modifier.fillMaxWidth()) { Text("مدیریت کاربران") }
+            }
             OutlinedButton(onClick = { fb = true }, modifier = Modifier.fillMaxWidth()) { Text("ارسال نظر یا گزارش مشکل") }
             OutlinedButton(onClick = { out = true }, modifier = Modifier.fillMaxWidth()) { Text("خروج از حساب") }
             TextButton(onClick = { del = true }, modifier = Modifier.fillMaxWidth()) {

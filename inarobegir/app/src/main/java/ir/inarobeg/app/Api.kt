@@ -33,6 +33,7 @@ private fun faError(msg: String, code: String): String {
         "at least 6" in m -> "رمز عبور باید حداقل ۶ نویسه باشد."
         "too many" in m -> "درخواست‌ها زیاد بود؛ کمی بعد دوباره تلاش کنید."
         "signups are closed" in m -> "ثبت‌نام فعلاً بسته است."
+        "disabled" in m -> "این حساب غیرفعال شده است."
         "reset link" in m -> "این لینک بازیابی نامعتبر است یا منقضی شده."
         "invalid or expired invite" in m -> "دعوت‌نامه نامعتبر است یا منقضی شده."
         "list is full" in m -> "ظرفیت این لیست پر است."
@@ -103,6 +104,9 @@ object Api {
     suspend fun forgot(email: String) {
         post(obj("a" to "auth", "op" to "forgot", "email" to email))
     }
+
+    suspend fun recover(token: String, password: String): Pair<User, String> =
+        parseAuth(post(obj("a" to "auth", "op" to "recover", "token" to token, "password" to password)).getJSONObject("data"))
 
     suspend fun updateProfile(name: String?, password: String?) {
         val b = obj("a" to "auth", "op" to "update")

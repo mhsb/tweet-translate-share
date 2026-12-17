@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private fun handle(i: Intent?) {
         val f = i?.data?.fragment ?: return
         Regex("join=([a-f0-9]{16,64})").find(f)?.let { vm.onInvite(it.groupValues[1]) }
+        if ("type=recovery" in f) extractRecoveryToken(f)?.let { vm.startRecovery(it) }
     }
 }
 
@@ -114,6 +115,7 @@ fun InaroApp(vm: AppVm) {
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = { vm.retryBoot() }) { Text("تلاش دوباره") }
                 }
+                vm.recoveryToken != null -> RecoveryScreen(vm)
                 vm.user == null -> AuthScreen(vm)
                 else -> Crossfade(targetState = vm.screen, label = "screen") { s ->
                     when (s) {
@@ -123,6 +125,7 @@ fun InaroApp(vm: AppVm) {
                         Screen.History -> HistoryScreen(vm)
                         Screen.Members -> MembersScreen(vm)
                         Screen.Account -> AccountScreen(vm)
+                        Screen.Admin -> AdminScreen(vm)
                     }
                 }
             }

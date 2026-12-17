@@ -58,6 +58,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +82,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -91,6 +107,9 @@ fun MainScreen(vm: AppVm) {
     var showBought by remember { mutableStateOf(true) }
     var priceFor by remember { mutableStateOf<Item?>(null) }
     var editing by remember { mutableStateOf<Item?>(null) }
+    val listState = rememberLazyListState()
+    var dragId by remember { mutableStateOf<Long?>(null) }
+    var dragDy by remember { mutableFloatStateOf(0f) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -122,17 +141,25 @@ fun MainScreen(vm: AppVm) {
                 },
                 actions = {
                     if (l != null) {
+                        IconButton(onClick = { vm.showPaper = true }) { Icon(Icons.Filled.Edit, "حالت کاغذی") }
                         IconButton(onClick = { vm.screen = Screen.Members; vm.loadMembers() }) { Icon(Icons.Filled.Person, "اعضا و دعوت") }
                     }
                     Box {
                         IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, "بیشتر") }
                         DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                             if (l != null) {
+                                DropdownMenuItem(text = { Text("حالت کاغذی") }, onClick = { moreMenu = false; vm.showPaper = true })
                                 DropdownMenuItem(text = { Text("مدیریت قفسه‌ها") }, onClick = { moreMenu = false; showShelves = true })
                                 DropdownMenuItem(
                                     text = { Text("گروه‌بندی بر اساس قفسه") },
                                     onClick = { moreMenu = false; vm.toggleGroup() },
                                     leadingIcon = if (vm.groupByShelf) ({ Icon(Icons.Filled.Check, null) }) else null,
+                                )
+                            }
+                            if (vm.isAdmin) {
+                                DropdownMenuItem(
+                                    text = { Text("مدیریت کاربران") },
+                                    onClick = { moreMenu = false; vm.screen = Screen.Admin; vm.loadAdminUsers("") },
                                 )
                             }
                             DropdownMenuItem(text = { Text("حساب من") }, onClick = { moreMenu = false; vm.screen = Screen.Account })
@@ -162,6 +189,27 @@ fun MainScreen(vm: AppVm) {
                     else if (toBuy.isEmpty()) emptyList()
                     else listOf("" to toBuy.sortedWith(compareBy<Item>({ it.sort }, { it.name })))
                 }
+                fun endDrag() {
+                    val id = dragId
+                    val dy = dragDy
+                    dragId = null; dragDy = 0f
+                    if (id == null) return
+                    val grp = groups.firstOrNull { g -> g.second.any { it.id == id } }?.second ?: return
+                    val info = listState.layoutInfo.visibleItemsInfo
+                    val me = info.firstOrNull { it.key == id } ?: return
+                    val center = me.offset + me.size / 2f + dy
+                    val ids = grp.map { it.id }.toSet()
+                    val target = info.filter { r -> r.key != id && (r.key as? Long)?.let { k -> k in ids } == true }
+                        .minByOrNull { r -> Math.abs(r.offset + r.size / 2f - center) } ?: return
+                    val from = grp.indexOfFirst { it.id == id }
+                    val to = grp.indexOfFirst { it.id == target.key }
+                    if (from < 0 || to < 0 || from == to) return
+                    val moved = grp.toMutableList()
+                    val x = moved.removeAt(from)
+                    moved.add(to, x)
+                    vm.reorder(moved)
+                }
+                val drag = DragCtx(dragId, dragDy, { dragId = it; dragDy = 0f }, { dragDy += it }, { endDrag() }, { dragId = null; dragDy = 0f })
                 if (inList.isNotEmpty()) Summary(inList)
                 if (inList.isEmpty() && !vm.loading) {
                     Column(
@@ -176,13 +224,13 @@ fun MainScreen(vm: AppVm) {
                     }
                 } else {
                     PullToRefreshBox(isRefreshing = vm.refreshing, onRefresh = { vm.refreshManual() }, modifier = Modifier.weight(1f)) {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
+                        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 12.dp)) {
                             groups.forEach { (shelf, its) ->
                                 if (shelf.isNotEmpty()) {
                                     item(key = "h:$shelf") { SectionHeader(shelf) }
                                 }
                                 items(its, key = { it.id }) { x ->
-                                    Row2(vm, x, onPrice = { priceFor = it }, onOpen = { editing = it })
+                                    Row2(vm, x, drag, canDrag = its.size > 1, onPrice = { priceFor = it }, onOpen = { editing = it })
                                 }
                             }
                             if (bought.isNotEmpty()) {
@@ -201,7 +249,7 @@ fun MainScreen(vm: AppVm) {
                                 }
                                 if (showBought) {
                                     items(bought, key = { it.id }) { x ->
-                                        Row2(vm, x, onPrice = { priceFor = it }, onOpen = { editing = it })
+                                        Row2(vm, x, drag, canDrag = false, onPrice = { priceFor = it }, onOpen = { editing = it })
                                     }
                                 }
                             }
@@ -209,10 +257,10 @@ fun MainScreen(vm: AppVm) {
                     }
                 }
                 AnimatedVisibility(visible = bought.isNotEmpty()) {
-                    androidx.compose.material3.Button(
-                        onClick = { showEnd = true },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(50.dp),
-                    ) { Text("پایان خرید", fontWeight = FontWeight.Bold) }
+                    GradientButton(
+                        "پایان خرید", onClick = { showEnd = true },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
                 }
             }
         }
@@ -229,6 +277,7 @@ fun MainScreen(vm: AppVm) {
     }
     editing?.let { it -> EditItemDialog(vm, it, onDismiss = { editing = null }) }
     if (showShelves) ShelvesDialog(vm, onDismiss = { showShelves = false })
+    if (vm.showPaper) PaperDialog(vm)
     if (showEnd) {
         val inList = vm.items.filter { it.inList }
         val got = inList.filter { it.checked }
@@ -246,29 +295,86 @@ fun MainScreen(vm: AppVm) {
 
 @Composable
 private fun SectionHeader(text: String) {
-    Text(
-        text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp),
-    )
+    Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(shelfColor(text)))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+    }
 }
 
+class DragCtx(
+    val id: Long?, val dy: Float,
+    val start: (Long) -> Unit, val move: (Float) -> Unit, val end: () -> Unit, val cancel: () -> Unit,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun androidx.compose.foundation.lazy.LazyItemScope.Row2(vm: AppVm, x: Item, onPrice: (Item) -> Unit, onOpen: (Item) -> Unit) {
-    ItemRow(
-        item = x,
-        who = if (x.checked && x.checkedBy != vm.user?.id) vm.memberName(x.checkedBy) else "",
-        trend = vm.trendOf(x),
-        onTick = {
-            if (x.checked) vm.unbuy(x)
-            else if (x.price > 0) vm.buy(x, x.price)
-            else onPrice(x)
+private fun androidx.compose.foundation.lazy.LazyItemScope.Row2(
+    vm: AppVm, x: Item, drag: DragCtx, canDrag: Boolean, onPrice: (Item) -> Unit, onOpen: (Item) -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val dragging = drag.id == x.id
+    val tick = {
+        if (x.checked) vm.unbuy(x)
+        else if (x.price > 0) vm.buy(x, x.price)
+        else onPrice(x)
+    }
+    val tickNow by rememberUpdatedState(tick)
+    val removeNow by rememberUpdatedState({ vm.removeFromList(x); Unit })
+    val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+        when (v) {
+            SwipeToDismissBoxValue.StartToEnd -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); tickNow() }
+            SwipeToDismissBoxValue.EndToStart -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); removeNow() }
+            else -> {}
+        }
+        false
+    })
+    SwipeToDismissBox(
+        state = state,
+        modifier = Modifier.animateItem().padding(horizontal = 12.dp, vertical = 3.dp)
+            .zIndex(if (dragging) 1f else 0f)
+            .graphicsLayer { translationY = if (dragging) drag.dy else 0f },
+        enableDismissFromStartToEnd = !dragging,
+        enableDismissFromEndToStart = !dragging,
+        backgroundContent = {
+            val dir = state.dismissDirection
+            val target = when (dir) {
+                SwipeToDismissBoxValue.StartToEnd -> if (x.checked) Color(0xFFF59E0B) else Color(0xFF10B981)
+                SwipeToDismissBoxValue.EndToStart -> Color(0xFFEF4444)
+                else -> Color.Transparent
+            }
+            val c by animateColorAsState(target, label = "swipeBg")
+            Box(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(c).padding(horizontal = 20.dp),
+                contentAlignment = if (dir == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                when (dir) {
+                    SwipeToDismissBoxValue.StartToEnd -> Icon(Icons.Filled.Check, null, tint = Color.White)
+                    SwipeToDismissBoxValue.EndToStart -> Icon(Icons.Filled.Delete, null, tint = Color.White)
+                    else -> {}
+                }
+            }
         },
-        onMinus = { vm.changeQty(x, -1.0) },
-        onPlus = { vm.changeQty(x, 1.0) },
-        onOpen = { onOpen(x) },
-        modifier = Modifier.animateItem(),
-    )
+    ) {
+        ItemRow(
+            item = x,
+            who = if (x.checked && x.checkedBy != vm.user?.id) vm.memberName(x.checkedBy) else "",
+            trend = vm.trendOf(x),
+            onTick = tick,
+            onMinus = { vm.changeQty(x, -1.0) },
+            onPlus = { vm.changeQty(x, 1.0) },
+            onOpen = { onOpen(x) },
+            dragging = dragging,
+            canDrag = canDrag && !x.checked,
+            onDragStart = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); drag.start(x.id) },
+            onDrag = { drag.move(it) },
+            onDragEnd = { drag.end() },
+            onDragCancel = { drag.cancel() },
+        )
+    }
 }
 
 @Composable
@@ -294,28 +400,26 @@ private fun Summary(inList: List<Item>) {
     val spent = inList.filter { it.checked }.sumOf { it.price * it.qty }
     val target = if (inList.isEmpty()) 0f else done.toFloat() / inList.size
     val progress by animateFloatAsState(target, label = "progress")
-    Card(
-        Modifier.fillMaxWidth().padding(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        shape = RoundedCornerShape(18.dp),
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        Modifier.fillMaxWidth().padding(12.dp).shadow(8.dp, shape, clip = false).clip(shape).background(brandBrush()),
     ) {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${faDigits(done.toString())} از ${faDigits(inList.size.toString())} خریداری شد",
-                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), color = Color.White,
                 )
-                if (total > 0) Text(money(total), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                if (total > 0) Text(money(total), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f))
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             LinearProgressIndicator(
                 progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
-                color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                color = Color(0xFFFFD66B), trackColor = Color.White.copy(alpha = 0.25f),
             )
             if (spent > 0) {
-                Spacer(Modifier.height(6.dp))
-                Text("خرج‌شده تا الان: ${money(spent)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Spacer(Modifier.height(8.dp))
+                Text("خرج‌شده تا الان: ${money(spent)}", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f))
             }
         }
     }
@@ -334,47 +438,76 @@ private fun TrendText(t: PriceTrend) {
 private fun ItemRow(
     item: Item, who: String, trend: PriceTrend?,
     onTick: () -> Unit, onMinus: () -> Unit, onPlus: () -> Unit, onOpen: () -> Unit,
-    modifier: Modifier = Modifier,
+    dragging: Boolean, canDrag: Boolean,
+    onDragStart: () -> Unit, onDrag: (Float) -> Unit, onDragEnd: () -> Unit, onDragCancel: () -> Unit,
 ) {
     val fill by animateColorAsState(
-        if (item.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, label = "fill",
+        if (item.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLowest, label = "fill",
     )
     val tickAlpha by animateFloatAsState(if (item.checked) 1f else 0f, label = "tick")
     val textColor by animateColorAsState(
         if (item.checked) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface, label = "txt",
     )
-    Row(
-        modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val strip = shelfColor(item.shelf).copy(alpha = if (item.checked) 0.35f else 1f)
+    val stripPx = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.toPx() }
+    val startNow by rememberUpdatedState(onDragStart)
+    val moveNow by rememberUpdatedState(onDrag)
+    val endNow by rememberUpdatedState(onDragEnd)
+    val cancelNow by rememberUpdatedState(onDragCancel)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shadowElevation = if (dragging) 12.dp else 2.dp,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(Modifier.size(44.dp).clickable(onClick = onTick), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.size(26.dp).clip(CircleShape).background(fill)
-                    .border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Check, null, Modifier.size(16.dp).alpha(tickAlpha),
-                    tint = MaterialTheme.colorScheme.onPrimary,
+        Row(
+            Modifier.fillMaxWidth()
+                .drawBehind { drawRect(strip, topLeft = Offset(size.width - stripPx, 0f), size = Size(stripPx, size.height)) }
+                .clickable(onClick = onOpen).padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(44.dp).clickable(onClick = onTick), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(26.dp).clip(CircleShape).background(fill)
+                        .border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Check, null, Modifier.size(16.dp).alpha(tickAlpha),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.name, color = textColor, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (item.price > 0) Text(money(item.price * item.qty), style = MaterialTheme.typography.bodySmall, color = textColor)
+                    if (trend != null && !item.checked) TrendText(trend)
+                    if (who.isNotEmpty()) Text("خرید: $who", style = MaterialTheme.typography.bodySmall, color = textColor)
+                }
             }
-        }
-        Spacer(Modifier.width(6.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                item.name, color = textColor, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (item.price > 0) Text(money(item.price * item.qty), style = MaterialTheme.typography.bodySmall, color = textColor)
-                if (trend != null && !item.checked) TrendText(trend)
-                if (who.isNotEmpty()) Text("خرید: $who", style = MaterialTheme.typography.bodySmall, color = textColor)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RoundBtn("−", onMinus)
+                Text(fmtNum(item.qty), modifier = Modifier.width(34.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+                RoundBtn("+", onPlus)
             }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RoundBtn("−", onMinus)
-            Text(fmtNum(item.qty), modifier = Modifier.width(34.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-            RoundBtn("+", onPlus)
+            if (canDrag) {
+                Box(
+                    Modifier.size(width = 34.dp, height = 44.dp).pointerInput(item.id) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { startNow() },
+                            onDrag = { change, amount -> change.consume(); moveNow(amount.y) },
+                            onDragEnd = { endNow() },
+                            onDragCancel = { cancelNow() },
+                        )
+                    },
+                    contentAlignment = Alignment.Center,
+                ) { DragDots() }
+            }
         }
     }
 }
@@ -397,17 +530,29 @@ private fun AddBar(vm: AppVm) {
             vm.items.filter { !it.inList && normName(it.name).contains(k) }.take(8)
         }
     }
+    val frequent = remember(vm.items, vm.priceHist) {
+        vm.items.filter { !it.inList }.map { it to vm.freq(it) }.filter { it.second > 0 }
+            .sortedByDescending { it.second }.take(12).map { it.first }
+    }
     fun submit() {
         if (text.isNotBlank()) {
-            vm.addItem(text)
+            val sp = splitQty(text)
+            if (sp != null) vm.addItem(sp.first, sp.second) else vm.addItem(text)
             text = ""
         }
     }
-    Surface(tonalElevation = 3.dp) {
+    Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            if (sugg.isNotEmpty()) {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    sugg.forEach { s ->
+            val chips = if (text.isBlank()) frequent else sugg
+            if (chips.isNotEmpty()) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (text.isBlank()) {
+                        Text("پرتکرار:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                    chips.forEach { s ->
                         SuggestionChip(onClick = { vm.addExisting(s); text = "" }, label = { Text(s.name) })
                     }
                 }
@@ -415,14 +560,18 @@ private fun AddBar(vm: AppVm) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = text, onValueChange = { text = it },
-                    placeholder = { Text("چه چیزی لازم دارید؟") },
+                    placeholder = { Text("چه چیزی لازم دارید؟ (مثلاً شیر ۲)") },
                     singleLine = true, modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(16.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                 )
                 Spacer(Modifier.width(8.dp))
-                FilledIconButton(onClick = { submit() }, modifier = Modifier.size(52.dp)) { Icon(Icons.Filled.Add, "افزودن") }
+                Box(
+                    Modifier.size(52.dp).shadow(6.dp, CircleShape, clip = false).clip(CircleShape)
+                        .background(brandBrush()).clickable { submit() },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.Add, "افزودن", tint = Color.White) }
             }
         }
     }

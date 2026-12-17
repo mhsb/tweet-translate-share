@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun AuthScreen(vm: AppVm) {
     var mode by remember { mutableIntStateOf(0) } // 0 login, 1 signup, 2 forgot
+    var haveLink by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
@@ -109,8 +110,50 @@ fun AuthScreen(vm: AppVm) {
                 TextButton(onClick = { mode = 1 }) { Text("حساب ندارید؟ ثبت‌نام کنید") }
                 TextButton(onClick = { mode = 2 }) { Text("رمزم را فراموش کرده‌ام") }
             } else {
+                if (mode == 2) TextButton(onClick = { haveLink = true }) { Text("لینک یا کد بازیابی دارم") }
                 TextButton(onClick = { mode = 0 }) { Text("بازگشت به ورود") }
             }
         }
     }
+    if (haveLink) PasteLinkDialog(vm) { haveLink = false }
+}
+
+@Composable
+fun RecoveryScreen(vm: AppVm) {
+    var pass by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("رمز جدید", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("یک رمز تازه برای حسابتان بگذارید؛ بعد خودکار وارد می‌شوید.", style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = pass, onValueChange = { pass = it }, singleLine = true, label = { Text("رمز عبور جدید (دست‌کم ۸ نویسه)") },
+            modifier = Modifier.fillMaxWidth(),
+            visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "پنهان" else "نمایش") } },
+        )
+        Spacer(Modifier.height(12.dp))
+        GradientButton(
+            if (vm.authBusy) "…" else "ذخیره و ورود", onClick = { vm.recover(pass) },
+            modifier = Modifier.fillMaxWidth(), enabled = !vm.authBusy && pass.length >= 8,
+        )
+        TextButton(onClick = { vm.cancelRecovery() }) { Text("انصراف") }
+    }
+}
+
+@Composable
+fun PasteLinkDialog(vm: AppVm, onDismiss: () -> Unit) {
+    PromptDialog(
+        "کد بازیابی", "لینک یا کد", "ادامه",
+        hint = "لینکی که ایمیل شده (یا ادمین داده) را اینجا بچسبانید.",
+        onConfirm = { s ->
+            val t = extractRecoveryToken(s)
+            if (t != null) { onDismiss(); vm.startRecovery(t) } else vm.toast("این لینک یا کد درست نیست.")
+        },
+        onDismiss = onDismiss,
+    )
 }

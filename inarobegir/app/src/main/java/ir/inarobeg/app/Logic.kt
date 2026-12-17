@@ -172,3 +172,18 @@ fun groupItems(items: List<Item>, shelves: List<Shelf>): List<Pair<String, List<
     byShelf[""]?.let { out.add("سایر" to it.sortedWith(cmp)) }
     return out
 }
+
+
+/** "شیر ۲" / "شیر x2" -> name + quantity. Only a trailing number counts. */
+fun splitQty(raw: String): Pair<String, Double>? {
+    val m = Regex("^(.*\\S)\\s+[×xX*]?\\s*([0-9۰-۹٠-٩]+(?:[.٫][0-9۰-۹٠-٩]+)?)$").find(raw.trim()) ?: return null
+    val q = parseNum(m.groupValues[2]) ?: return null
+    return if (q > 0 && q <= 999) m.groupValues[1].trim() to Math.round(q * 1000) / 1000.0 else null
+}
+
+/** Pulls the reset token out of a pasted link, or accepts the bare token. */
+fun extractRecoveryToken(s: String): String? {
+    Regex("token=([A-Za-z0-9_-]{16,128})").find(s)?.let { return it.groupValues[1] }
+    val t = s.trim()
+    return if (Regex("^[A-Za-z0-9_-]{16,128}$").matches(t)) t else null
+}
