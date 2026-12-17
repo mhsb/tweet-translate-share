@@ -317,13 +317,14 @@ private fun androidx.compose.foundation.lazy.LazyItemScope.Row2(
 ) {
     val haptic = LocalHapticFeedback.current
     val dragging = drag.id == x.id
-    val tick = {
-        if (x.checked) vm.unbuy(x)
-        else if (x.price > 0) vm.buy(x, x.price)
-        else onPrice(x)
+    val tick: () -> Unit = {
+        if (x.checked) { vm.unbuy(x) }
+        else if (x.price > 0) { vm.buy(x, x.price) }
+        else { onPrice(x) }
     }
     val tickNow by rememberUpdatedState(tick)
-    val removeNow by rememberUpdatedState({ vm.removeFromList(x); Unit })
+    val remove: () -> Unit = { vm.removeFromList(x) }
+    val removeNow by rememberUpdatedState(remove)
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
         when (v) {
             SwipeToDismissBoxValue.StartToEnd -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); tickNow() }
