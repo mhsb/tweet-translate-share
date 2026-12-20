@@ -79,3 +79,10 @@ data class Summary(
     val message: String?,
     val remaining: List<Plan>,
 )
+
+enum class SortKey { SIZE, DATE }
+
+object AppInfo {
+    const val NAME = "ایناروبگیربچلون"
+    const val SITE = "inarobeg.ir/becheloon"
+}

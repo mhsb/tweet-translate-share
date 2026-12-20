@@ -65,6 +65,6 @@ jobs:
           if gh release view slimvideo-latest >/dev/null 2>&1; then
             gh release edit slimvideo-latest --notes "$NOTES" --prerelease
           else
-            gh release create slimvideo-latest --prerelease --title "ویدیو سبک (آخرین نسخه)" --notes "$NOTES"
+            gh release create slimvideo-latest --prerelease --title "ایناروبگیربچلون (آخرین نسخه)" --notes "$NOTES"
           fi
           gh release upload slimvideo-latest slimvideo.apk --clobber

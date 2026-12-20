@@ -35,6 +35,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var plans by mutableStateOf<List<Plan>>(emptyList()); private set
     var optimalCount by mutableIntStateOf(0); private set
     var selected by mutableStateOf<Set<Long>>(emptySet()); private set
+    var sortKey by mutableStateOf(SortKey.SIZE); private set
+    var sortAsc by mutableStateOf(false); private set
 
     var profile by mutableStateOf(prefs.profile); private set
     var useHevc by mutableStateOf(prefs.useHevc && Encoders.hasHevc); private set
@@ -100,12 +102,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun sorted(l: List<Plan>): List<Plan> {
+        val asc = when (sortKey) {
+            SortKey.SIZE -> l.sortedBy { it.item.size }
+            SortKey.DATE -> l.sortedBy { it.item.dateTaken }
+        }
+        return if (sortAsc) asc else asc.reversed()
+    }
+
+    /** انتخاب دوباره‌ی همان معیار، جهت را برعکس می‌کند. */
+    fun setSort(k: SortKey) {
+        if (k == sortKey) {
+            sortAsc = !sortAsc
+        } else {
+            sortKey = k
+            sortAsc = false
+        }
+        plans = sorted(plans)
+    }
+
     private fun recompute() {
         val candidates = items
             .map { Planner.plan(it, profile, useHevc) }
             .filter { it.isCandidate }
-            .sortedByDescending { it.savedBytes }
-        plans = candidates
+        plans = sorted(candidates)
         optimalCount = items.size - candidates.size
         selected = candidates.map { it.item.id }.toSet()
     }
