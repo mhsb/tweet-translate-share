@@ -646,7 +646,7 @@ fun SettingsDialog(vm: MainViewModel, onClose: () -> Unit) {
                     desc = "اگر دوربین گوشی ویدیوها را در پوشه‌ای غیر از Camera ذخیره می‌کند روشن کن.",
                     checked = vm.scanAll,
                     enabled = true,
-                    onChange = { vm.setScanAll(it) },
+                    onChange = { vm.changeScanAll(it) },
                 )
                 SettingSwitch(
                     title = "استفاده از HEVC",

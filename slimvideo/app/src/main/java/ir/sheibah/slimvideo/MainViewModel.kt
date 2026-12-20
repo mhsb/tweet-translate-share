@@ -124,7 +124,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         recompute()
     }
 
-    fun setScanAll(v: Boolean) {
+    fun changeScanAll(v: Boolean) {
         scanAll = v
         prefs.scanAllDcim = v
         lastScan = 0
