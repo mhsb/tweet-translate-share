@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private Ui.Icon miniPlay, bigPlay;
     private SeekBar seek;
     private boolean seeking;
+    private int frames;
     private String followed;             // url the player last reported
 
     private final Runnable tick = new Runnable() {
@@ -612,7 +613,6 @@ public class MainActivity extends Activity {
 
         LinearLayout chips = Ui.row(this);
         chips.setPadding(dp(8), dp(8), dp(8), dp(4));
-        speedChip = addChip(chips, this::chooseSpeed);
         sleepChip = addChip(chips, this::chooseSleep);
         favChip = addChip(chips, () -> {
             repo.setFavorite(shown, !repo.favorite(shown.url));
@@ -682,6 +682,16 @@ public class MainActivity extends Activity {
         keys.addView(skip("۳۰+", 30000), dp(58), dp(48));
         keys.addView(new Ui.Icon(this, Ui.Icon.NEXT, Ui.ink(), () -> send(PlayerService.NEXT)), dp(58), dp(64));
         panel.addView(keys, Ui.fill());
+        LinearLayout tools = Ui.row(this);
+        tools.setPadding(0, dp(8), 0, 0);
+        tools.addView(skip("۱ دقیقه عقب", -60000), Ui.weight());
+        tools.addView(step("−", -0.25f), dp(48), dp(40));
+        speedChip = Ui.chip(this, "", Ui.accent(), Ui.card(), this::chooseSpeed);
+        speedChip.setPadding(0, 0, 0, 0);
+        tools.addView(speedChip, dp(84), dp(40));
+        tools.addView(step("+", 0.25f), dp(48), dp(40));
+        tools.addView(skip("۱ دقیقه جلو", 60000), Ui.weight());
+        panel.addView(tools, Ui.fill());
         root.addView(panel, Ui.fill());
 
         updateChips();
@@ -703,16 +713,30 @@ public class MainActivity extends Activity {
         TextView t = Ui.chip(this, label, Ui.ink(), Ui.card(), () -> {
             if (isShownPlaying()) PlayerService.self.seekBy(ms);
         });
-        t.setPadding(0, 0, 0, 0);
-        t.setTextSize(16);
+        t.setPadding(0, dp(8), 0, dp(8));
+        t.setTextSize(Math.abs(ms) == 60000 ? 13 : 16);
         return t;
+    }
+
+    private TextView step(String label, float by) {
+        TextView t = Ui.chip(this, label, Ui.ink(), Ui.bg(), () ->
+            setSpeed(Math.max(0.5f, Math.min(3f, repo.prefs.getFloat("speed", 1f) + by))));
+        t.setPadding(0, 0, 0, 0);
+        t.setTextSize(22);
+        return t;
+    }
+
+    private void setSpeed(float value) {
+        if (PlayerService.self != null) PlayerService.self.setSpeed(value);
+        else repo.prefs.edit().putFloat("speed", value).apply();
+        updateChips();
     }
 
     private void updateChips() {
         if (screen != PLAYER) return;
         PlayerService ps = PlayerService.self;
         float speed = repo.prefs.getFloat("speed", 1f);
-        speedChip.setText("سرعت " + Ui.fa(speed == (int) speed ? String.valueOf((int) speed) : String.valueOf(speed)));
+        speedChip.setText(Ui.fa(speed == (int) speed ? String.valueOf((int) speed) : String.valueOf(speed)) + "×");
         sleepChip.setText(ps != null && ps.sleepAtEnd ? "خواب: آخر جلسه"
             : ps != null && ps.sleepAt > 0
             ? "خواب: " + Ui.fa((ps.sleepAt - System.currentTimeMillis()) / 60000 + 1) + "′" : "تایمر خواب");
@@ -760,12 +784,8 @@ public class MainActivity extends Activity {
     }
 
     private void chooseSpeed() {
-        float[] values = {0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
-        menu(new String[]{"۰٫۷۵", "۱", "۱٫۲۵", "۱٫۵", "۱٫۷۵", "۲"}, w -> {
-            if (PlayerService.self != null) PlayerService.self.setSpeed(values[w]);
-            else repo.prefs.edit().putFloat("speed", values[w]).apply();
-            updateChips();
-        });
+        float[] values = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f};
+        menu(new String[]{"۰٫۵", "۰٫۷۵", "۱", "۱٫۲۵", "۱٫۵", "۱٫۷۵", "۲", "۲٫۵", "۳"}, w -> setSpeed(values[w]));
     }
 
     private void chooseSleep() {
@@ -834,7 +854,7 @@ public class MainActivity extends Activity {
                 elapsed.setText(mine && ps.loading ? "در حال بارگیری…" : Ui.time(pos));
             }
             total.setText(Ui.time(dur));
-            if (mine && ps.sleepAt > 0) updateChips();
+            if (++frames % 4 == 0) updateChips();
         }
     }
 
