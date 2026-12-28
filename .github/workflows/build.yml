@@ -8,6 +8,8 @@ on:
       - '.github/workflows/inarobegir.yml'
       - 'reelsyar/**'
       - '.github/workflows/reelsyar.yml'
+      - 'tafsir-player/**'
+      - '.github/workflows/tafsir-player.yml'
   workflow_dispatch:
 
 permissions:
