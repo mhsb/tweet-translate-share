@@ -38,20 +38,30 @@ public class MainActivity extends Activity {
         "https://javadi.esra.ir/%D8%A2%D8%B1%D8%B4%DB%8C%D9%88-%D8%AF%D8%B1%D9%88%D8%B3-%D8%AA%D9%81%D8%B3%DB%8C%D8%B1";
     private static final int MAX_PAGES = 8000;
 
-    // Returns audio links (with a title) and same-site lesson links found on the page.
+    // Returns audio links (f), lesson links (s), paging links (p) and surah lists (c).
     private static final String SCAN =
-        "(function(){var f=[],p=[],h=document.querySelector('h1,h2'),"
+        "(function(){var f=[],s=[],p=[],c=[],h=document.querySelector('h1,h2'),"
         + "page=((h&&h.innerText)||document.title).trim();"
-        + "document.querySelectorAll('a[href],audio[src],source[src]').forEach(function(e){"
-        + "var u=e.href||e.src;if(!u||u.indexOf('http')!==0)return;"
-        + "var audio=/\\.(mp3|m4a|ogg|wma|aac)(\\?|\\/|$)/i.test(u)"
-        + "||(/\\/documents\\//.test(u)&&!/\\.(jpe?g|png|gif|webp|svg|pdf|docx?|css|js)/i.test(u));"
-        + "if(audio){var n=e,t='';for(var i=0;i<6&&n;i++){var x=(n.innerText||'');"
-        + "var m=x.match(/[^\\n]*جلسه[^\\n]*/g);if(m&&m.length===1){t=m[0].trim();break;}n=n.parentElement;}"
-        + "f.push({u:u,t:t||page});}"
-        + "else if(u.indexOf(location.origin)===0){var s=(e.innerText||'')+decodeURI(u);"
-        + "if(/تفسیر|سوره|جلسه|categories|cur=|delta=/.test(s))p.push(u.split('#')[0]);}});"
-        + "return JSON.stringify({f:f,p:p});})()";
+        + "function isAudio(u){return /\\.(mp3|m4a|ogg|wma|aac)(\\?|\\/|$)/i.test(u)"
+        + "||(/\\/documents\\//.test(u)&&!/\\.(jpe?g|png|gif|webp|svg|pdf|docx?|css|js)/i.test(u)&&!/imageThumbnail|img_id/.test(u));}"
+        + "document.querySelectorAll('a,audio,source,video,[data-src],[data-url],[data-mp3]').forEach(function(e){"
+        + "var raw=e.getAttribute('href')||e.getAttribute('src')||e.getAttribute('data-src')"
+        + "||e.getAttribute('data-url')||e.getAttribute('data-mp3');if(!raw)return;"
+        + "var u;try{u=new URL(raw,location.href).href;}catch(x){return;}if(u.indexOf('http')!==0)return;"
+        + "if(isAudio(u)){var n=e,t='';for(var i=0;i<6&&n;i++){var m=(n.innerText||'').match(/[^\\n]*جلسه[^\\n]*/g);"
+        + "if(m&&m.length===1){t=m[0].trim();break;}n=n.parentElement;}f.push({u:u,t:t||page});return;}"
+        + "if(u.indexOf(location.origin)!==0)return;u=u.split('#')[0];var x=e.innerText||'';"
+        + "if(/[?&_](cur|delta)=|_cur=|_delta=/.test(u))p.push(u);"
+        + "else if(/جلسه/.test(x))s.push(u);"
+        + "else if(/سوره/.test(x))c.push(u);});"
+        + "return JSON.stringify({f:f,s:s,p:p,c:c});})()";
+
+    // Lists what a page really contains, to diagnose pages where no audio is found.
+    private static final String REPORT =
+        "(function(){var r=[location.href];document.querySelectorAll('a,audio,source,video,iframe,embed,[data-src],[data-url]')"
+        + ".forEach(function(e){var u=e.getAttribute('href')||e.getAttribute('src')||e.getAttribute('data-src')||e.getAttribute('data-url')||'';"
+        + "if(e.tagName!=='A'||/documents|mp3|audio|sound|voice|download|player|file|دانلود|صوت/i.test(u+' '+(e.innerText||'')))"
+        + "r.push(e.tagName+' '+u+' '+(e.innerText||'').trim().slice(0,40));});return r.slice(0,120).join('\\n');})()";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ArrayDeque<String> queue = new ArrayDeque<>();
@@ -62,8 +72,10 @@ public class MainActivity extends Activity {
     private ArrayAdapter<String> adapter;
     private TextView status, now;
     private Button crawlButton;
-    private boolean crawling, paused;
+    private boolean crawling, paused, wholeArchive;
+    private final Set<String> lessons = new HashSet<>();
     private int visited, failed;
+    private String current;
 
     private final Runnable scanTask = () -> scan(crawling);
     private final Runnable timeout = () -> { if (crawling) { failed++; step(); } };
@@ -90,7 +102,7 @@ public class MainActivity extends Activity {
         LinearLayout tabs = row(root);
         button(tabs, "سایت", () -> showList(false));
         button(tabs, "فهرست", () -> showList(true));
-        crawlButton = button(tabs, "جمع‌آوری همه", this::toggleCrawl);
+        crawlButton = button(tabs, "جمع‌آوری", () -> toggleCrawl(false));
         button(tabs, "بیشتر", this::menu);
 
         status = new TextView(this);
@@ -104,6 +116,13 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v, String url) {
                 ui.removeCallbacks(scanTask);
                 ui.postDelayed(scanTask, 2000);
+            }
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                String u = r.getUrl().toString();
+                if (u.matches("(?i).*\\.(mp3|m4a|ogg|wma|aac)(\\?.*|/.*)?$")) {
+                    ui.post(() -> { if (Store.add(u, v.getTitle() == null ? u : v.getTitle()) != null) changed(); });
+                }
+                return null;
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame() && !crawling) status.setText("صفحه باز نشد: " + e.getDescription());
@@ -190,17 +209,30 @@ public class MainActivity extends Activity {
                     JSONObject x = f.getJSONObject(i);
                     Store.add(x.getString("u"), x.getString("t"));
                 }
-                if (follow && crawling) {
-                    JSONArray p = o.getJSONArray("p");
-                    for (int i = 0; i < p.length(); i++) {
-                        String u = p.getString(i);
-                        if (seen.size() < MAX_PAGES && seen.add(u)) queue.add(u);
-                    }
+                // A lesson page is a leaf: do not wander to its neighbours.
+                if (follow && crawling && !lessons.contains(current)) {
+                    enqueue(o.getJSONArray("p"), false);
+                    if (wholeArchive) enqueue(o.getJSONArray("c"), false);
+                    enqueue(o.getJSONArray("s"), true); // lessons go first
                 }
             } catch (Exception ignored) { }
             changed();
             if (follow && crawling) step();
         });
+    }
+
+    private void enqueue(JSONArray links, boolean lesson) throws org.json.JSONException {
+        List<String> fresh = new ArrayList<>();
+        for (int i = 0; i < links.length(); i++) {
+            String u = links.getString(i);
+            if (seen.size() < MAX_PAGES && seen.add(u)) fresh.add(u);
+        }
+        if (lesson) {
+            lessons.addAll(fresh);
+            for (int i = fresh.size() - 1; i >= 0; i--) queue.addFirst(fresh.get(i));
+        } else {
+            queue.addAll(fresh);
+        }
     }
 
     private void step() {
@@ -213,11 +245,12 @@ public class MainActivity extends Activity {
             return;
         }
         visited++;
+        current = next;
         web.loadUrl(next);
         ui.postDelayed(timeout, 45000);
     }
 
-    private void toggleCrawl() {
+    private void toggleCrawl(boolean all) {
         if (crawling) {
             stopCrawl(true);
             return;
@@ -231,8 +264,11 @@ public class MainActivity extends Activity {
         } else {
             queue.clear();
             seen.clear();
+            lessons.clear();
+            wholeArchive = all;
             visited = failed = 0;
-            seen.add(web.getUrl());
+            current = web.getUrl();
+            seen.add(current);
             scan(true);
         }
     }
@@ -241,7 +277,7 @@ public class MainActivity extends Activity {
         crawling = false;
         paused = keepQueue && !queue.isEmpty();
         ui.removeCallbacks(timeout);
-        crawlButton.setText(paused ? "ادامه" : "جمع‌آوری همه");
+        crawlButton.setText(paused ? "ادامه" : "جمع‌آوری");
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         refresh();
     }
@@ -250,7 +286,8 @@ public class MainActivity extends Activity {
 
     private void menu() {
         String[] m = {"دانلود همه در همین برنامه", "کپی همهٔ لینک‌ها (برای ADM)",
-            "ارسال فهرست لینک‌ها", "پاک کردن فهرست"};
+            "ارسال فهرست لینک‌ها", "پاک کردن فهرست",
+            "جمع‌آوری کل آرشیو (چند ساعت)", "گزارش این صفحه (رفع اشکال)"};
         new AlertDialog.Builder(this).setItems(m, (d, w) -> {
             if (w == 0) {
                 int n = 0;
@@ -263,9 +300,22 @@ public class MainActivity extends Activity {
                 toast("کپی شد");
             } else if (w == 2) {
                 share(allLinks(), null);
-            } else {
+            } else if (w == 3) {
                 Store.clear(this);
                 refresh();
+            } else if (w == 4) {
+                if (!crawling) { paused = false; toggleCrawl(true); }
+            } else {
+                web.evaluateJavascript(REPORT, value -> {
+                    try {
+                        String text = (String) new JSONTokener(value).nextValue();
+                        getSystemService(ClipboardManager.class)
+                            .setPrimaryClip(ClipData.newPlainText("report", text));
+                        share(text, null);
+                    } catch (Exception e) {
+                        toast("گزارش ساخته نشد");
+                    }
+                });
             }
         }).show();
     }
