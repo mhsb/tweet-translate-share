@@ -1,0 +1,70 @@
+name: build-tafsir-player
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tafsir-player/**'
+      - '.github/workflows/tafsir-player.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-tafsir-player-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tafsir-player
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build signed release APK
+        run: gradle :app:assembleRelease --no-daemon
+
+      - name: Prepare APK
+        run: cp app/build/outputs/apk/release/app-release.apk tafsir-player.apk
+
+      - name: Upload workflow artifact (backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tafsir-player-${{ github.run_number }}
+          path: tafsir-player/tafsir-player.apk
+
+      - name: Publish GitHub release "tafsir-latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Commit: ${GITHUB_SHA}
+          Build number: ${GITHUB_RUN_NUMBER}
+          Version: 1.0.${GITHUB_RUN_NUMBER}"
+
+          git tag -f tafsir-latest "$GITHUB_SHA"
+          git push -f origin refs/tags/tafsir-latest
+
+          if gh release view tafsir-latest >/dev/null 2>&1; then
+            gh release edit tafsir-latest --notes "$NOTES" --prerelease
+          else
+            gh release create tafsir-latest --prerelease --title "تفسیر تسنیم - پلیر (آخرین نسخه)" --notes "$NOTES"
+          fi
+          gh release upload tafsir-latest tafsir-player.apk --clobber
