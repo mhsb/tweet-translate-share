@@ -32,7 +32,6 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
@@ -62,11 +61,11 @@ public class MainActivity extends Activity {
     private final List<Repo.Session> rows = new ArrayList<>();
     private Map<String, Integer> states;
     private BaseAdapter adapter;
-    private LinearLayout mini;
+    private View mini;
+    private FrameLayout body;             // content with floating glass on top
     private TextView miniTitle, elapsed, total, lessonText, speedChip, sleepChip, favChip, dlChip;
     private Ui.Icon miniPlay, bigPlay;
-    private SeekBar seek;
-    private boolean seeking;
+    private TimeBar seek;
     private int frames;
     private String followed;             // url the player last reported
     private FrameLayout stage, content;
@@ -191,7 +190,7 @@ public class MainActivity extends Activity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
         LinearLayout header = Ui.row(this);
-        header.setBackground(Ui.glass(this, Ui.PANE, 24));
+        Ui.card(header, Ui.PANE, 24);
         header.setPadding(dp(9), dp(9), dp(9), dp(9));
         if (back) header.addView(new Ui.Icon(this, Ui.Icon.BACK, Ui.ink(), this::onBackPressed), dp(44), dp(48));
         LinearLayout titles = Ui.column(this);
@@ -232,7 +231,10 @@ public class MainActivity extends Activity {
         list.setSelector(new ColorDrawable(0));
         list.setVerticalScrollBarEnabled(false);
         list.setPadding(dp(6), dp(2), dp(6), dp(2));
-        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        list.setClipToPadding(false);
+        body = new FrameLayout(this);
+        body.addView(list, -1, -1);
+        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
     private void say(String message) {
@@ -241,21 +243,22 @@ public class MainActivity extends Activity {
         status.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    private void addMini(LinearLayout root) {
-        mini = Ui.row(this);
-        mini.setBackground(Ui.touch(this, Ui.PANE, 30));
-        mini.setPadding(dp(20), dp(9), dp(11), dp(9));
+    private void addMini() {
+        LinearLayout line = Ui.row(this);
+        line.setPadding(dp(10), 0, 0, 0);
         miniTitle = Ui.oneLine(Ui.text(this, "", 14, Ui.ink()));
-        mini.addView(miniTitle, Ui.weight());
-        mini.addView(new Ui.Icon(this, Ui.Icon.PREV, Ui.accent(), () -> send(PlayerService.PREV)), dp(44), dp(48));
+        line.addView(miniTitle, Ui.weight());
+        line.addView(new Ui.Icon(this, Ui.Icon.PREV, Ui.accent(), () -> send(PlayerService.PREV)), dp(44), dp(48));
         miniPlay = new Ui.Icon(this, Ui.Icon.PLAY, Ui.accent(), () -> send(PlayerService.TOGGLE));
-        mini.addView(miniPlay, dp(52), dp(52));
-        mini.addView(new Ui.Icon(this, Ui.Icon.NEXT, Ui.accent(), () -> send(PlayerService.NEXT)), dp(44), dp(48));
-        mini.setOnClickListener(v -> openCurrent());
-        mini.setVisibility(View.GONE);
-        LinearLayout.LayoutParams p = Ui.fill();
-        p.setMargins(dp(6), 0, dp(6), dp(4));
-        root.addView(mini, p);
+        line.addView(miniPlay, dp(52), dp(52));
+        line.addView(new Ui.Icon(this, Ui.Icon.NEXT, Ui.accent(), () -> send(PlayerService.NEXT)), dp(44), dp(48));
+        line.setOnClickListener(v -> openCurrent());
+
+        GlassPane pane = new GlassPane(this, stage.getChildAt(0), list);
+        pane.addView(line, -1, -2);
+        pane.setVisibility(View.GONE);
+        mini = pane;
+        body.addView(pane, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
     }
 
     // ---------- home ----------
@@ -278,7 +281,7 @@ public class MainActivity extends Activity {
         Repo.Session last = repo.last();
         if (last != null && tab == 0) {
             LinearLayout card = Ui.column(this);
-            card.setBackground(Ui.touch(this, Ui.SOLID, 22));
+            Ui.card(card, Ui.SOLID, 22);
             card.setPadding(dp(21), dp(17), dp(21), dp(19));
             Ui.springy(card);
             card.addView(Ui.text(this, "ادامهٔ شنیدن", 12, Ui.GOLD));
@@ -301,7 +304,7 @@ public class MainActivity extends Activity {
             search.setTextColor(Ui.ink());
             search.setHintTextColor(Ui.muted());
             search.setText(query);
-            search.setBackground(Ui.glass(this, Ui.PANE, 22));
+            Ui.card(search, Ui.PANE, 22);
             search.setPadding(dp(21), dp(15), dp(21), dp(15));
             LinearLayout.LayoutParams p = Ui.fill();
             p.setMargins(dp(8), 0, dp(8), 0);
@@ -326,7 +329,7 @@ public class MainActivity extends Activity {
             sessionList();
             if (rows.isEmpty()) say(tab == 1 ? "هنوز چیزی دانلود نکرده‌اید." : "هنوز جلسه‌ای را نشان نکرده‌اید.");
         }
-        addMini(root);
+        addMini();
         update();
     }
 
@@ -367,7 +370,7 @@ public class MainActivity extends Activity {
                 : done + " از " + have.size() + " جلسه شنیده شده";
 
             LinearLayout card = Ui.row(MainActivity.this);
-            card.setBackground(Ui.touch(MainActivity.this, Ui.PANE, 20));
+            Ui.card(card, Ui.PANE, 20);
             card.setPadding(dp(17), dp(16), dp(17), dp(16));
             TextView num = Ui.text(MainActivity.this, Ui.fa(s.number), 14, -1);
             num.setGravity(Gravity.CENTER);
@@ -427,7 +430,7 @@ public class MainActivity extends Activity {
             () -> confirm("همهٔ " + Ui.fa(rows.size()) + " جلسه دانلود شود؟", this::downloadAll)), Ui.weight());
         root.addView(actions, Ui.fill());
         addList(root);
-        addMini(root);
+        addMini();
         rows.clear();
         sessionList();
         List<Repo.Session> have = repo.cached(index);
@@ -501,7 +504,7 @@ public class MainActivity extends Activity {
         if (repo.favorite(s.url)) info = "★ " + info;
 
         LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.touch(this, current ? Ui.ACTIVE : Ui.PANE, 20));
+        Ui.card(card, current ? Ui.ACTIVE : Ui.PANE, 20);
         card.setPadding(dp(19), dp(16), dp(19), dp(16));
         card.setOnClickListener(v -> {
             surah = s.surah;
@@ -691,27 +694,17 @@ public class MainActivity extends Activity {
         lessonText.setLineSpacing(0, 1.45f);
         lessonText.setTextIsSelectable(true);
         lessonText.setPadding(dp(18), dp(14), dp(18), dp(20));
-        FrameLayout box = new FrameLayout(this);
-        box.setBackground(Ui.glass(this, Ui.PANE, 24));
-        box.setPadding(dp(7), dp(7), dp(7), dp(7));
+        scroll.setClipToPadding(false);
         scroll.addView(lessonText, -1, -2);
-        box.addView(scroll, -1, -1);
-        root.addView(box, new LinearLayout.LayoutParams(-1, 0, 1));
+        body = new FrameLayout(this);
+        body.addView(scroll, -1, -1);
+        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout panel = Ui.column(this);
-        panel.setBackground(Ui.glass(this, Ui.PANE, 32));
-        panel.setPadding(dp(11), dp(15), dp(11), dp(13));
-        seek = new SeekBar(this);
-        Ui.style(seek);
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int p, boolean user) {
-                if (user) elapsed.setText(Ui.time(p));
-            }
-            @Override public void onStartTrackingTouch(SeekBar b) { seeking = true; }
-            @Override public void onStopTrackingTouch(SeekBar b) {
-                seeking = false;
-                if (isShownPlaying()) PlayerService.self.seekTo(b.getProgress());
-            }
+        panel.setPadding(dp(2), dp(4), dp(2), 0);
+        seek = new TimeBar(this, (value, released) -> {
+            elapsed.setText(Ui.time(value));
+            if (released && isShownPlaying()) PlayerService.self.seekTo(value);
         });
         panel.addView(seek, Ui.fill());
         LinearLayout times = Ui.row(this);
@@ -731,7 +724,7 @@ public class MainActivity extends Activity {
             if (isShownPlaying()) send(PlayerService.TOGGLE);
             else play(shown);
         });
-        bigPlay.setBackground(Ui.touch(this, Ui.SOLID, 50));
+        Ui.card(bigPlay, Ui.SOLID, 50);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(100), dp(100));
         p.setMargins(dp(2), 0, dp(2), 0);
         keys.addView(bigPlay, p);
@@ -750,10 +743,13 @@ public class MainActivity extends Activity {
         tools.addView(step("+", 0.25f), dp(50), dp(50));
         tools.addView(skip("۱ دقیقه جلو", 60000), Ui.weight());
         panel.addView(tools, Ui.fill());
-        LinearLayout.LayoutParams pp = Ui.fill();
-        pp.setMargins(dp(4), 0, dp(4), dp(4));
-        root.addView(panel, pp);
-        if (SystemClock.uptimeMillis() - shownAt < 450) Ui.enter(panel, 120, 90);
+        GlassPane pane = new GlassPane(this, stage.getChildAt(0), scroll);
+        pane.addView(panel, -1, -2);
+        body.addView(pane, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        pane.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t != scroll.getPaddingBottom()) scroll.post(() -> scroll.setPadding(0, 0, 0, b - t));
+        });
+        if (SystemClock.uptimeMillis() - shownAt < 450) Ui.enter(pane, 120, 90);
 
         updateChips();
         loadText(s);
@@ -906,6 +902,8 @@ public class MainActivity extends Activity {
         if (mini != null) {
             if (has && mini.getVisibility() != View.VISIBLE) Ui.enter(mini, 0, 70);
             mini.setVisibility(has ? View.VISIBLE : View.GONE);
+            // room to scroll the last row clear of the floating player
+            list.setPadding(dp(6), dp(2), dp(6), has ? dp(96) : dp(2));
             if (has) {
                 miniTitle.setText(ps.loading ? "در حال بارگیری…" : Ui.fa(ps.current.title));
                 miniPlay.kind(ps.playing() ? Ui.Icon.PAUSE : Ui.Icon.PLAY);
@@ -917,11 +915,8 @@ public class MainActivity extends Activity {
             int dur = mine && ps.ready ? ps.duration() : repo.duration(shown.url);
             bigPlay.kind(mine && ps.playing() ? Ui.Icon.PAUSE : Ui.Icon.PLAY);
             bigPlay.pulsing(mine && ps.playing());
-            seek.setMax(Math.max(dur, 1));
-            if (!seeking) {
-                seek.setProgress(pos);
-                elapsed.setText(mine && ps.loading ? "در حال بارگیری…" : Ui.time(pos));
-            }
+            seek.set(pos, dur);
+            if (!seek.dragging) elapsed.setText(mine && ps.loading ? "در حال بارگیری…" : Ui.time(pos));
             total.setText(Ui.time(dur));
             if (++frames % 4 == 0) updateChips();
         }

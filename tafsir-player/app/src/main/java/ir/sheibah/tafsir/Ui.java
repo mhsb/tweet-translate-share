@@ -4,18 +4,13 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
-import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.PixelFormat;
 import android.graphics.RadialGradient;
-import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.drawable.ClipDrawable;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -25,7 +20,6 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 /** Glass design language: colours, surfaces, backdrop, motion and icons. */
@@ -33,8 +27,8 @@ final class Ui {
     static final int PRIMARY = 0xFF0F8A75, PRIMARY_DARK = 0xFF0A5A4C, GOLD = 0xFFE5B454;
     static boolean dark;
 
-    static int bgTop() { return dark ? 0xFF07110F : 0xFFE9F3EF; }
-    static int bgBottom() { return dark ? 0xFF0D1B24 : 0xFFF6EFE2; }
+    static int bgTop() { return dark ? 0xFF0B1211 : 0xFFF1F4F3; }
+    static int bgBottom() { return dark ? 0xFF0E171C : 0xFFF3F1EC; }
     static int ink() { return dark ? 0xFFEDF5F2 : 0xFF12221F; }
     static int muted() { return dark ? 0xFF9DB3AD : 0xFF566A65; }
     static int accent() { return dark ? 0xFF5EDCC0 : 0xFF0B7865; }
@@ -66,89 +60,24 @@ final class Ui {
 
     static final int PANE = 0, ACTIVE = 1, SOLID = 2;
 
-    /** Frosted pane with a soft shadow around it, a sheen and a bright edge. */
-    static final class Glass extends Drawable {
-        private final int kind;
-        private final float radius, spread;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF box = new RectF(), ring = new RectF();
-        private final Path outline = new Path();
-
-        Glass(Context c, int kind, float radius) {
-            this.kind = kind;
-            this.radius = dp(c, radius);
-            spread = dp(c, 5);
-        }
-
-        @Override public void draw(Canvas c) {
-            box.set(getBounds());
-            box.inset(spread, spread);
-            if (box.width() <= 0 || box.height() <= 0) return;
-            // tighter corners read as a cut pane; only round buttons stay fully round
-            float big = radius >= spread * 8 ? radius : radius * .7f;
-            float r = Math.min(big, box.height() / 2);
-            float px = spread / 5; // about one dp
-            outline.reset();
-            outline.addRoundRect(box, r, r, Path.Direction.CW);
-
-            // one short, close shadow outside the pane: a sheet lying just above the page
-            c.save();
-            if (android.os.Build.VERSION.SDK_INT >= 26) c.clipOutPath(outline);
-            else c.clipPath(outline, android.graphics.Region.Op.DIFFERENCE);
-            paint.setShader(null);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(dark ? 0x40000000 : 0x140E2E27);
-            ring.set(box);
-            ring.offset(0, px * 2);
-            c.drawRoundRect(ring, r, r, paint);
-            c.restore();
-
-            int sheen, body;
-            if (kind == SOLID) {
-                sheen = 0xF2139880;
-                body = 0xF20D7A67;
-            } else if (kind == ACTIVE) {
-                sheen = dark ? 0x4D5EDCC0 : 0xB3CFF3E8;
-                body = dark ? 0x385EDCC0 : 0x99C2EDE0;
-            } else {
-                sheen = dark ? 0x1FFFFFFF : 0x85FFFFFF;
-                body = dark ? 0x12FFFFFF : 0x5CFFFFFF;
-            }
-            // a reflection with a hard border, not a fade
-            paint.setColor(0xFF000000);
-            paint.setShader(new LinearGradient(box.left, box.top, box.left + box.height() * .9f,
-                box.top + box.height() * 1.6f, new int[]{sheen, sheen, body, body},
-                new float[]{0, .36f, .362f, 1}, Shader.TileMode.CLAMP));
-            c.drawRoundRect(box, r, r, paint);
-
-            // crisp double edge: thin dark outline, bright line just inside it
-            paint.setShader(null);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(px);
-            paint.setColor(dark ? 0x80000000 : 0x2E0E4A3E);
-            c.drawRoundRect(box, r, r, paint);
-            box.inset(px, px);
-            paint.setColor(kind == SOLID ? 0x80FFFFFF : dark ? 0x52FFFFFF : 0xF2FFFFFF);
-            c.drawRoundRect(box, r - px, r - px, paint);
-        }
-
-        @Override public void setAlpha(int a) { }
-        @Override public void setColorFilter(ColorFilter f) { }
-        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
-    }
-
-    static Drawable glass(Context c, int kind, float radius) {
-        return new Glass(c, kind, radius);
-    }
-
-    static Drawable touch(Context c, int kind, float radius) {
+    /** Flat card lifted by a soft shadow; no outline, no gloss. */
+    static void card(View v, int kind, float radius) {
+        Context c = v.getContext();
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(kind == SOLID ? PRIMARY : kind == ACTIVE ? (dark ? 0xFF1F453C : 0xFFDDF3EC)
+            : (dark ? 0xFF1A2524 : 0xFFFFFFFF));
+        fill.setCornerRadius(dp(c, radius));
         GradientDrawable mask = new GradientDrawable();
         mask.setColor(-1);
         mask.setCornerRadius(dp(c, radius));
-        LayerDrawable inset = new LayerDrawable(new Drawable[]{mask});
         int s = dp(c, 5);
-        inset.setLayerInset(0, s, s, s, s);
-        return new RippleDrawable(ColorStateList.valueOf(dark ? 0x33FFFFFF : 0x22000000), glass(c, kind, radius), inset);
+        v.setBackground(new RippleDrawable(ColorStateList.valueOf(dark ? 0x33FFFFFF : 0x1A000000),
+            new InsetDrawable(fill, s), new InsetDrawable(mask, s)));
+        v.setElevation(dp(c, 5));
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            v.setOutlineAmbientShadowColor(0xFF51625E);
+            v.setOutlineSpotShadowColor(dark ? 0xFF000000 : 0xFF4A5C58);
+        }
     }
 
     /** Gentle press-in while a finger is down; the click itself is untouched. */
@@ -170,34 +99,6 @@ final class Ui {
         v.setTranslationY(dp(v.getContext(), from));
         v.animate().alpha(1).translationY(0).setStartDelay(delay).setDuration(440)
             .setInterpolator(new DecelerateInterpolator(1.8f)).start();
-    }
-
-    static void style(SeekBar bar) {
-        Context c = bar.getContext();
-        GradientDrawable back = new GradientDrawable();
-        back.setColor(track());
-        back.setCornerRadius(dp(c, 4));
-        back.setSize(-1, dp(c, 6));
-        GradientDrawable front = new GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,
-            new int[]{PRIMARY, 0xFF5EDCC0});
-        front.setCornerRadius(dp(c, 4));
-        front.setSize(-1, dp(c, 6));
-        LayerDrawable layers = new LayerDrawable(new Drawable[]{back,
-            new ClipDrawable(front, Gravity.RIGHT, ClipDrawable.HORIZONTAL)});
-        layers.setId(0, android.R.id.background);
-        layers.setId(1, android.R.id.progress);
-        for (int i = 0; i < 2; i++) {
-            layers.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL);
-            layers.setLayerHeight(i, dp(c, 6));
-        }
-        bar.setProgressDrawable(layers);
-        GradientDrawable thumb = new GradientDrawable();
-        thumb.setShape(GradientDrawable.OVAL);
-        thumb.setColor(-1);
-        thumb.setStroke(dp(c, 4), PRIMARY);
-        thumb.setSize(dp(c, 18), dp(c, 18));
-        bar.setThumb(thumb);
-        bar.setSplitTrack(false);
     }
 
     // ---------- backdrop ----------
@@ -250,9 +151,9 @@ final class Ui {
             paint.setShader(new LinearGradient(0, 0, 0, h, bgTop(), bgBottom(), Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, paint);
             float s = (float) Math.sin(phase), k = (float) Math.cos(phase);
-            light(c, w * (.85f + .10f * s), h * (.12f + .05f * k), w * .80f, dark ? 0x8014A58B : 0x8C4FD1B5);
-            light(c, w * (.08f + .08f * k), h * (.45f + .07f * s), w * .75f, dark ? 0x662B5FB8 : 0x668FB8FF);
-            light(c, w * (.75f - .12f * s), h * (.88f + .04f * k), w * .85f, dark ? 0x55B98428 : 0x80F4C76A);
+            light(c, w * (.85f + .10f * s), h * (.12f + .05f * k), w * .80f, dark ? 0x4014A58B : 0x404FD1B5);
+            light(c, w * (.08f + .08f * k), h * (.45f + .07f * s), w * .75f, dark ? 0x332B5FB8 : 0x308FB8FF);
+            light(c, w * (.75f - .12f * s), h * (.88f + .04f * k), w * .85f, dark ? 0x28B98428 : 0x38F4C76A);
         }
     }
 
@@ -275,7 +176,7 @@ final class Ui {
     static TextView chip(Context c, String value, int color, int kind, Runnable action) {
         TextView t = text(c, value, 14, color);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(touch(c, kind, 22));
+        card(t, kind, 20);
         t.setPadding(dp(c, 14), dp(c, 13), dp(c, 14), dp(c, 13));
         t.setOnClickListener(v -> action.run());
         springy(t);
