@@ -1,7 +1,15 @@
 package ir.sheibah.tafsir;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.SystemClock;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.ImageView;
 import android.app.DownloadManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -61,6 +69,9 @@ public class MainActivity extends Activity {
     private boolean seeking;
     private int frames;
     private String followed;             // url the player last reported
+    private FrameLayout stage, content;
+    private long shownAt;                // rows animate in only right after a screen opens
+    private String lastScreen = "";
 
     private final Runnable tick = new Runnable() {
         private int count;
@@ -78,9 +89,12 @@ public class MainActivity extends Activity {
             : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(b);
         getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        getWindow().setStatusBarColor(Ui.PRIMARY_DARK);
-        getWindow().setNavigationBarColor(Ui.bg());
-        getWindow().getDecorView().setSystemUiVisibility(Ui.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        stage = new FrameLayout(this);
+        stage.addView(new Ui.Backdrop(this), -1, -1);
+        content = new FrameLayout(this);
+        stage.addView(content, -1, -1);
+        setContentView(stage);
+        bars();
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         } else if (Build.VERSION.SDK_INT < 29) {
@@ -130,6 +144,39 @@ public class MainActivity extends Activity {
 
     // ---------- frame ----------
 
+    private void bars() {
+        getWindow().setStatusBarColor(Ui.bgTop());
+        getWindow().setNavigationBarColor(Ui.bgBottom());
+        int flags = Ui.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        if (!Ui.dark) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+    }
+
+    /** Day/night switch: the old look stays on top and dissolves into the new one. */
+    private void toggleTheme() {
+        ImageView old = null;
+        if (stage.getWidth() > 0) {
+            Bitmap shot = Bitmap.createBitmap(stage.getWidth(), stage.getHeight(), Bitmap.Config.ARGB_8888);
+            stage.draw(new Canvas(shot));
+            old = new ImageView(this);
+            old.setImageBitmap(shot);
+        }
+        Ui.dark = !Ui.dark;
+        repo.prefs.edit().putBoolean("dark", Ui.dark).apply();
+        setTheme(Ui.dark ? android.R.style.Theme_Material_NoActionBar
+            : android.R.style.Theme_Material_Light_NoActionBar);
+        bars();
+        stage.getChildAt(0).invalidate();
+        if (screen == PLAYER) player(shown);
+        else if (screen == SURAH) surahScreen(surah);
+        else home();
+        if (old != null) {
+            ImageView over = old;
+            stage.addView(over, -1, -1);
+            over.animate().alpha(0).setDuration(520).withEndAction(() -> stage.removeView(over)).start();
+        }
+    }
+
     private LinearLayout frame(String title, String subtitle, boolean back, Runnable menu) {
         generation++;
         adapter = null;
@@ -141,21 +188,32 @@ public class MainActivity extends Activity {
         lessonText = null;
 
         LinearLayout root = Ui.column(this);
-        root.setBackgroundColor(Ui.bg());
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
-        LinearLayout bar = Ui.row(this);
-        bar.setBackgroundColor(Ui.PRIMARY);
-        bar.setPadding(dp(6), dp(6), dp(6), dp(6));
-        if (back) bar.addView(new Ui.Icon(this, Ui.Icon.BACK, -1, this::onBackPressed), dp(48), dp(48));
+        LinearLayout header = Ui.row(this);
+        header.setBackground(Ui.glass(this, Ui.PANE, 24));
+        header.setPadding(dp(9), dp(9), dp(9), dp(9));
+        if (back) header.addView(new Ui.Icon(this, Ui.Icon.BACK, Ui.ink(), this::onBackPressed), dp(44), dp(48));
         LinearLayout titles = Ui.column(this);
         titles.setPadding(dp(10), 0, dp(10), 0);
-        titles.addView(Ui.oneLine(Ui.text(this, title, 19, -1)));
-        if (subtitle != null) titles.addView(Ui.oneLine(Ui.text(this, subtitle, 12, 0xCCFFFFFF)));
-        bar.addView(titles, Ui.weight());
-        if (menu != null) bar.addView(new Ui.Icon(this, Ui.Icon.MORE, -1, menu), dp(48), dp(48));
-        root.addView(bar, new LinearLayout.LayoutParams(-1, dp(62)));
-        setContentView(root);
+        titles.addView(Ui.oneLine(Ui.text(this, title, 19, Ui.ink())));
+        if (subtitle != null) titles.addView(Ui.oneLine(Ui.text(this, subtitle, 12, Ui.muted())));
+        header.addView(titles, Ui.weight());
+        header.addView(new Ui.Icon(this, Ui.dark ? Ui.Icon.SUN : Ui.Icon.MOON, Ui.dark ? Ui.GOLD : Ui.accent(),
+            this::toggleTheme), dp(44), dp(48));
+        if (menu != null) header.addView(new Ui.Icon(this, Ui.Icon.MORE, Ui.ink(), menu), dp(40), dp(48));
+        LinearLayout.LayoutParams p = Ui.fill();
+        p.setMargins(dp(6), dp(4), dp(6), 0);
+        root.addView(header, p);
+
+        content.removeAllViews();
+        content.addView(root, -1, -1);
+        String key = screen + "/" + surah + "/" + tab;
+        if (!key.equals(lastScreen)) {
+            lastScreen = key;
+            shownAt = SystemClock.uptimeMillis();
+            Ui.enter(root, 0, 22);
+        }
         return root;
     }
 
@@ -171,8 +229,11 @@ public class MainActivity extends Activity {
         root.addView(status, Ui.fill());
         list = new ListView(this);
         list.setDivider(null);
-        list.setClipToPadding(false);
-        list.setPadding(dp(10), dp(4), dp(10), dp(8));
+        list.setSelector(new ColorDrawable(0));
+        list.setVerticalScrollBarEnabled(false);
+        list.setVerticalFadingEdgeEnabled(true);
+        list.setFadingEdgeLength(dp(18));
+        list.setPadding(dp(6), dp(2), dp(6), dp(2));
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
@@ -184,9 +245,8 @@ public class MainActivity extends Activity {
 
     private void addMini(LinearLayout root) {
         mini = Ui.row(this);
-        mini.setBackground(Ui.touch(this, Ui.card(), 0));
-        mini.setElevation(dp(8));
-        mini.setPadding(dp(14), dp(6), dp(8), dp(6));
+        mini.setBackground(Ui.touch(this, Ui.PANE, 30));
+        mini.setPadding(dp(20), dp(9), dp(11), dp(9));
         miniTitle = Ui.oneLine(Ui.text(this, "", 14, Ui.ink()));
         mini.addView(miniTitle, Ui.weight());
         mini.addView(new Ui.Icon(this, Ui.Icon.PREV, Ui.accent(), () -> send(PlayerService.PREV)), dp(44), dp(48));
@@ -195,7 +255,9 @@ public class MainActivity extends Activity {
         mini.addView(new Ui.Icon(this, Ui.Icon.NEXT, Ui.accent(), () -> send(PlayerService.NEXT)), dp(44), dp(48));
         mini.setOnClickListener(v -> openCurrent());
         mini.setVisibility(View.GONE);
-        root.addView(mini, Ui.fill());
+        LinearLayout.LayoutParams p = Ui.fill();
+        p.setMargins(dp(6), 0, dp(6), dp(4));
+        root.addView(mini, p);
     }
 
     // ---------- home ----------
@@ -205,13 +267,12 @@ public class MainActivity extends Activity {
         LinearLayout root = frame("تفسیر تسنیم", "دروس تفسیر آیت‌الله جوادی آملی", false, this::homeMenu);
 
         LinearLayout tabs = Ui.row(this);
-        tabs.setPadding(dp(10), dp(8), dp(10), dp(4));
+        tabs.setPadding(dp(8), dp(4), dp(8), 0);
         String[] names = {"سوره‌ها", "دانلودها", "نشان‌شده‌ها"};
         for (int i = 0; i < names.length; i++) {
             int n = i;
             LinearLayout.LayoutParams p = Ui.weight();
-            p.setMargins(dp(3), 0, dp(3), 0);
-            tabs.addView(Ui.chip(this, names[i], tab == i ? -1 : Ui.ink(), tab == i ? Ui.PRIMARY : Ui.card(),
+            tabs.addView(Ui.chip(this, names[i], tab == i ? -1 : Ui.ink(), tab == i ? Ui.SOLID : Ui.PANE,
                 () -> { tab = n; home(); }), p);
         }
         root.addView(tabs, Ui.fill());
@@ -219,8 +280,9 @@ public class MainActivity extends Activity {
         Repo.Session last = repo.last();
         if (last != null && tab == 0) {
             LinearLayout card = Ui.column(this);
-            card.setBackground(Ui.touch(this, Ui.PRIMARY_DARK, 14));
-            card.setPadding(dp(16), dp(10), dp(16), dp(12));
+            card.setBackground(Ui.touch(this, Ui.SOLID, 22));
+            card.setPadding(dp(21), dp(17), dp(21), dp(19));
+            Ui.springy(card);
             card.addView(Ui.text(this, "ادامهٔ شنیدن", 12, Ui.GOLD));
             card.addView(Ui.oneLine(Ui.text(this, Ui.fa(last.title), 15, -1)));
             card.setOnClickListener(v -> {
@@ -229,7 +291,7 @@ public class MainActivity extends Activity {
                 player(last);
             });
             LinearLayout.LayoutParams p = Ui.fill();
-            p.setMargins(dp(13), dp(6), dp(13), dp(2));
+            p.setMargins(dp(8), 0, dp(8), 0);
             root.addView(card, p);
         }
 
@@ -241,17 +303,16 @@ public class MainActivity extends Activity {
             search.setTextColor(Ui.ink());
             search.setHintTextColor(Ui.muted());
             search.setText(query);
-            search.setBackground(Ui.round(this, Ui.card(), 12));
-            search.setPadding(dp(14), dp(10), dp(14), dp(10));
+            search.setBackground(Ui.glass(this, Ui.PANE, 22));
+            search.setPadding(dp(21), dp(15), dp(21), dp(15));
             LinearLayout.LayoutParams p = Ui.fill();
-            p.setMargins(dp(13), dp(6), dp(13), dp(2));
+            p.setMargins(dp(8), 0, dp(8), 0);
             root.addView(search, p);
             addList(root);
             SurahAdapter a = new SurahAdapter();
             adapter = a;
             a.filter(query);
             list.setAdapter(a);
-            list.setOnItemClickListener((pa, v, i, id) -> surahScreen(a.shown.get(i)));
             search.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int a1, int b, int c) { }
                 @Override public void onTextChanged(CharSequence s, int a1, int b, int c) {
@@ -308,26 +369,32 @@ public class MainActivity extends Activity {
                 : done + " از " + have.size() + " جلسه شنیده شده";
 
             LinearLayout card = Ui.row(MainActivity.this);
-            card.setBackground(Ui.round(MainActivity.this, Ui.card(), 14));
-            card.setPadding(dp(12), dp(11), dp(12), dp(11));
-            TextView num = Ui.text(MainActivity.this, Ui.fa(s.number), 14, Ui.accent());
+            card.setBackground(Ui.touch(MainActivity.this, Ui.PANE, 20));
+            card.setPadding(dp(17), dp(16), dp(17), dp(16));
+            TextView num = Ui.text(MainActivity.this, Ui.fa(s.number), 14, -1);
             num.setGravity(Gravity.CENTER);
-            num.setBackground(Ui.round(MainActivity.this, Ui.bg(), 20));
-            card.addView(num, dp(40), dp(40));
+            GradientDrawable badge = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF2BC4A6, Ui.PRIMARY_DARK});
+            badge.setCornerRadius(dp(15));
+            num.setBackground(badge);
+            card.addView(num, dp(42), dp(42));
             LinearLayout col = Ui.column(MainActivity.this);
             col.setPadding(dp(12), 0, dp(12), 0);
             col.addView(Ui.text(MainActivity.this, "سورهٔ " + s.name, 17, Ui.ink()));
             if (!info.isEmpty()) col.addView(Ui.text(MainActivity.this, Ui.fa(info), 12, Ui.muted()));
             if (have != null && !have.isEmpty() && done > 0) col.addView(bar(done, have.size()), Ui.fill());
             card.addView(col, Ui.weight());
-            return spaced(card);
+            card.setOnClickListener(v -> surahScreen(index));
+            Ui.springy(card);
+            return spaced(card, position);
         }
     }
 
-    private View spaced(View card) {
+    private View spaced(View card, int position) {
         FrameLayout f = new FrameLayout(this);
-        f.setPadding(dp(3), dp(4), dp(3), dp(4));
         f.addView(card, -1, -2);
+        long age = SystemClock.uptimeMillis() - shownAt;
+        if (age < 450 && position < 10) Ui.enter(card, 70 + position * 45, 28);
         return f;
     }
 
@@ -340,15 +407,11 @@ public class MainActivity extends Activity {
     }
 
     private void homeMenu() {
-        menu(new String[]{"دریافت فهرست همهٔ سوره‌ها", Ui.dark ? "حالت روشن" : "حالت تاریک", "درباره"}, w -> {
+        menu(new String[]{"دریافت فهرست همهٔ سوره‌ها", "درباره"}, w -> {
             if (w == 0) indexAll();
-            else if (w == 1) {
-                repo.prefs.edit().putBoolean("dark", !Ui.dark).apply();
-                recreate();
-            } else {
-                new AlertDialog.Builder(this).setTitle("درباره")
-                    .setMessage("صوت و متن دروس از javadi.esra.ir خوانده می‌شود.\nسازنده: حسین شیبه — sheibah.ir")
-                    .setPositiveButton("باشد", null).show();
+            else {
+                sheet("صوت و متن دروس از javadi.esra.ir خوانده می‌شود.\nسازنده: حسین شیبه — sheibah.ir",
+                    new String[]{"باشد"}, x -> { });
             }
         });
     }
@@ -360,14 +423,10 @@ public class MainActivity extends Activity {
         screen = under = SURAH;
         LinearLayout root = frame("سورهٔ " + repo.surahs.get(index).name, "جلسه‌های تفسیر", true, this::surahMenu);
         LinearLayout actions = Ui.row(this);
-        actions.setPadding(dp(10), dp(8), dp(10), dp(2));
-        LinearLayout.LayoutParams p = Ui.weight();
-        p.setMargins(dp(3), 0, dp(3), 0);
-        actions.addView(Ui.chip(this, "پخش پیوسته", -1, Ui.PRIMARY, this::playSurah), p);
-        p = Ui.weight();
-        p.setMargins(dp(3), 0, dp(3), 0);
-        actions.addView(Ui.chip(this, "دانلود همهٔ سوره", Ui.ink(), Ui.card(),
-            () -> confirm("همهٔ " + Ui.fa(rows.size()) + " جلسه دانلود شود؟", this::downloadAll)), p);
+        actions.setPadding(dp(8), dp(4), dp(8), 0);
+        actions.addView(Ui.chip(this, "پخش پیوسته", -1, Ui.SOLID, this::playSurah), Ui.weight());
+        actions.addView(Ui.chip(this, "دانلود همهٔ سوره", Ui.ink(), Ui.PANE,
+            () -> confirm("همهٔ " + Ui.fa(rows.size()) + " جلسه دانلود شود؟", this::downloadAll)), Ui.weight());
         root.addView(actions, Ui.fill());
         addList(root);
         addMini(root);
@@ -419,18 +478,9 @@ public class MainActivity extends Activity {
             @Override public int getCount() { return rows.size(); }
             @Override public Object getItem(int i) { return rows.get(i); }
             @Override public long getItemId(int i) { return i; }
-            @Override public View getView(int i, View old, ViewGroup parent) { return sessionRow(rows.get(i)); }
+            @Override public View getView(int i, View old, ViewGroup parent) { return sessionRow(rows.get(i), i); }
         };
         list.setAdapter(adapter);
-        list.setOnItemClickListener((p, v, i, id) -> {
-            surah = rows.get(i).surah;
-            play(rows.get(i));
-            player(rows.get(i));
-        });
-        list.setOnItemLongClickListener((p, v, i, id) -> {
-            sessionMenu(rows.get(i));
-            return true;
-        });
     }
 
     private void refreshRows() {
@@ -438,7 +488,7 @@ public class MainActivity extends Activity {
         adapter.notifyDataSetChanged();
     }
 
-    private View sessionRow(Repo.Session s) {
+    private View sessionRow(Repo.Session s, int position) {
         PlayerService ps = PlayerService.self;
         boolean current = ps != null && ps.current != null && ps.current.url.equals(s.url);
         boolean done = repo.done(s.url);
@@ -453,12 +503,22 @@ public class MainActivity extends Activity {
         if (repo.favorite(s.url)) info = "★ " + info;
 
         LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.round(this, current ? (Ui.dark ? 0xFF1F3A34 : 0xFFDDF0EB) : Ui.card(), 14));
-        card.setPadding(dp(14), dp(11), dp(14), dp(11));
+        card.setBackground(Ui.touch(this, current ? Ui.ACTIVE : Ui.PANE, 20));
+        card.setPadding(dp(19), dp(16), dp(19), dp(16));
+        card.setOnClickListener(v -> {
+            surah = s.surah;
+            play(s);
+            player(s);
+        });
+        card.setOnLongClickListener(v -> {
+            sessionMenu(s);
+            return true;
+        });
+        Ui.springy(card);
         card.addView(Ui.text(this, Ui.fa(s.title), 15, done ? Ui.muted() : Ui.ink()));
         if (!info.isEmpty()) card.addView(Ui.text(this, info, 12, done ? Ui.accent() : Ui.muted()));
         if (!done && pos > 0 && dur > 0) card.addView(bar(pos, dur), Ui.fill());
-        return spaced(card);
+        return spaced(card, position);
     }
 
     private void sessionMenu(Repo.Session s) {
@@ -612,7 +672,7 @@ public class MainActivity extends Activity {
         LinearLayout root = frame("سورهٔ " + repo.surahs.get(s.surah).name, Ui.fa(s.title), true, this::textMenu);
 
         LinearLayout chips = Ui.row(this);
-        chips.setPadding(dp(8), dp(8), dp(8), dp(4));
+        chips.setPadding(dp(6), dp(2), dp(6), 0);
         sleepChip = addChip(chips, this::chooseSleep);
         favChip = addChip(chips, () -> {
             repo.setFavorite(shown, !repo.favorite(shown.url));
@@ -632,21 +692,21 @@ public class MainActivity extends Activity {
         lessonText = Ui.text(this, "", repo.prefs.getInt("size", 17), Ui.ink());
         lessonText.setLineSpacing(0, 1.45f);
         lessonText.setTextIsSelectable(true);
-        lessonText.setPadding(dp(18), dp(14), dp(18), dp(24));
-        lessonText.setBackground(Ui.round(this, Ui.card(), 14));
+        lessonText.setBackground(Ui.glass(this, Ui.PANE, 24));
+        lessonText.setPadding(dp(23), dp(19), dp(23), dp(29));
         FrameLayout box = new FrameLayout(this);
-        box.setPadding(dp(10), dp(4), dp(10), dp(8));
+        box.setPadding(dp(6), 0, dp(6), 0);
         box.addView(lessonText, -1, -2);
         scroll.addView(box);
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(dp(24));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout panel = Ui.column(this);
-        panel.setBackgroundColor(Ui.card());
-        panel.setElevation(dp(10));
-        panel.setPadding(dp(8), dp(8), dp(8), dp(10));
+        panel.setBackground(Ui.glass(this, Ui.PANE, 32));
+        panel.setPadding(dp(11), dp(15), dp(11), dp(13));
         seek = new SeekBar(this);
-        seek.setProgressTintList(ColorStateList.valueOf(Ui.accent()));
-        seek.setThumbTintList(ColorStateList.valueOf(Ui.accent()));
+        Ui.style(seek);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int p, boolean user) {
                 if (user) elapsed.setText(Ui.time(p));
@@ -675,24 +735,27 @@ public class MainActivity extends Activity {
             if (isShownPlaying()) send(PlayerService.TOGGLE);
             else play(shown);
         });
-        bigPlay.setBackground(Ui.touch(this, Ui.PRIMARY, 36));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(72), dp(72));
-        p.setMargins(dp(8), 0, dp(8), 0);
+        bigPlay.setBackground(Ui.touch(this, Ui.SOLID, 42));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(84), dp(84));
+        p.setMargins(dp(2), 0, dp(2), 0);
         keys.addView(bigPlay, p);
         keys.addView(skip("۳۰+", 30000), dp(58), dp(48));
         keys.addView(new Ui.Icon(this, Ui.Icon.NEXT, Ui.ink(), () -> send(PlayerService.NEXT)), dp(58), dp(64));
         panel.addView(keys, Ui.fill());
         LinearLayout tools = Ui.row(this);
-        tools.setPadding(0, dp(8), 0, 0);
+        tools.setPadding(0, dp(2), 0, 0);
         tools.addView(skip("۱ دقیقه عقب", -60000), Ui.weight());
-        tools.addView(step("−", -0.25f), dp(48), dp(40));
-        speedChip = Ui.chip(this, "", Ui.accent(), Ui.card(), this::chooseSpeed);
+        tools.addView(step("−", -0.25f), dp(50), dp(50));
+        speedChip = Ui.chip(this, "", Ui.accent(), Ui.ACTIVE, this::chooseSpeed);
         speedChip.setPadding(0, 0, 0, 0);
-        tools.addView(speedChip, dp(84), dp(40));
-        tools.addView(step("+", 0.25f), dp(48), dp(40));
+        tools.addView(speedChip, dp(80), dp(50));
+        tools.addView(step("+", 0.25f), dp(50), dp(50));
         tools.addView(skip("۱ دقیقه جلو", 60000), Ui.weight());
         panel.addView(tools, Ui.fill());
-        root.addView(panel, Ui.fill());
+        LinearLayout.LayoutParams pp = Ui.fill();
+        pp.setMargins(dp(4), 0, dp(4), dp(4));
+        root.addView(panel, pp);
+        if (SystemClock.uptimeMillis() - shownAt < 450) Ui.enter(panel, 120, 90);
 
         updateChips();
         loadText(s);
@@ -700,17 +763,15 @@ public class MainActivity extends Activity {
     }
 
     private TextView addChip(LinearLayout row, Runnable action) {
-        TextView t = Ui.chip(this, "", Ui.ink(), Ui.card(), action);
-        t.setPadding(dp(4), dp(9), dp(4), dp(9));
+        TextView t = Ui.chip(this, "", Ui.ink(), Ui.PANE, action);
+        t.setPadding(dp(8), dp(13), dp(8), dp(13));
         t.setTextSize(13);
-        LinearLayout.LayoutParams p = Ui.weight();
-        p.setMargins(dp(3), 0, dp(3), 0);
-        row.addView(t, p);
+        row.addView(t, Ui.weight());
         return t;
     }
 
     private TextView skip(String label, int ms) {
-        TextView t = Ui.chip(this, label, Ui.ink(), Ui.card(), () -> {
+        TextView t = Ui.chip(this, label, Ui.ink(), Ui.PANE, () -> {
             if (isShownPlaying()) PlayerService.self.seekBy(ms);
         });
         t.setPadding(0, dp(8), 0, dp(8));
@@ -719,7 +780,7 @@ public class MainActivity extends Activity {
     }
 
     private TextView step(String label, float by) {
-        TextView t = Ui.chip(this, label, Ui.ink(), Ui.bg(), () ->
+        TextView t = Ui.chip(this, label, Ui.ink(), Ui.PANE, () ->
             setSpeed(Math.max(0.5f, Math.min(3f, repo.prefs.getFloat("speed", 1f) + by))));
         t.setPadding(0, 0, 0, 0);
         t.setTextSize(22);
@@ -837,6 +898,7 @@ public class MainActivity extends Activity {
             if (adapter != null) adapter.notifyDataSetChanged();
         }
         if (mini != null) {
+            if (has && mini.getVisibility() != View.VISIBLE) Ui.enter(mini, 0, 70);
             mini.setVisibility(has ? View.VISIBLE : View.GONE);
             if (has) {
                 miniTitle.setText(ps.loading ? "در حال بارگیری…" : Ui.fa(ps.current.title));
@@ -848,6 +910,7 @@ public class MainActivity extends Activity {
             int pos = mine && ps.ready ? ps.position() : repo.position(shown.url);
             int dur = mine && ps.ready ? ps.duration() : repo.duration(shown.url);
             bigPlay.kind(mine && ps.playing() ? Ui.Icon.PAUSE : Ui.Icon.PLAY);
+            bigPlay.pulsing(mine && ps.playing());
             seek.setMax(Math.max(dur, 1));
             if (!seeking) {
                 seek.setProgress(pos);
@@ -865,12 +928,59 @@ public class MainActivity extends Activity {
     }
 
     private void menu(String[] items, Choice choice) {
-        new AlertDialog.Builder(this).setItems(items, (d, w) -> choice.pick(w)).show();
+        sheet(null, items, choice);
     }
 
     private void confirm(String question, Runnable yes) {
-        new AlertDialog.Builder(this).setMessage(question)
-            .setPositiveButton("بله", (d, w) -> yes.run()).setNegativeButton("خیر", null).show();
+        sheet(question, new String[]{"بله", "خیر"}, w -> {
+            if (w == 0) yes.run();
+        });
+    }
+
+    private void sheet(String title, String[] items, Choice choice) {
+        Dialog d = new Dialog(this, Ui.dark ? android.R.style.Theme_Material_Dialog
+            : android.R.style.Theme_Material_Light_Dialog);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = Ui.column(this);
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        GradientDrawable back = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            Ui.dark ? new int[]{0xF21B302C, 0xF20F1C22} : new int[]{0xF2FFFFFF, 0xF2EAF5F1});
+        back.setCornerRadius(dp(28));
+        back.setStroke(dp(1), Ui.dark ? 0x40FFFFFF : 0xFFFFFFFF);
+        box.setBackground(back);
+        box.setPadding(dp(10), dp(12), dp(10), dp(12));
+        if (title != null) {
+            TextView t = Ui.text(this, title, 16, Ui.ink());
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(14), dp(10), dp(14), dp(14));
+            box.addView(t, Ui.fill());
+        }
+        for (int i = 0; i < items.length; i++) {
+            int which = i;
+            TextView t = Ui.chip(this, items[i], Ui.ink(), Ui.PANE, () -> {
+                d.dismiss();
+                choice.pick(which);
+            });
+            box.addView(t, Ui.fill());
+            Ui.enter(t, 60 + i * 35, 18);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        d.setContentView(scroll);
+        Window w = d.getWindow();
+        w.setBackgroundDrawable(new ColorDrawable(0));
+        w.setGravity(Gravity.BOTTOM);
+        w.setDimAmount(.35f);
+        if (Build.VERSION.SDK_INT >= 31) {
+            w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            w.getAttributes().setBlurBehindRadius(dp(18));
+        }
+        WindowManager.LayoutParams lp = w.getAttributes();
+        lp.y = dp(10);
+        w.setAttributes(lp);
+        d.show();
+        w.setLayout(getResources().getDisplayMetrics().widthPixels - dp(20), -2);
+        Ui.enter(scroll, 0, 60);
     }
 
     private void share(String text) {
