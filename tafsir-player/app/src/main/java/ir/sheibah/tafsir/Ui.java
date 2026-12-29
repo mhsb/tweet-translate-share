@@ -151,9 +151,9 @@ final class Ui {
             paint.setShader(new LinearGradient(0, 0, 0, h, bgTop(), bgBottom(), Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, paint);
             float s = (float) Math.sin(phase), k = (float) Math.cos(phase);
-            light(c, w * (.85f + .10f * s), h * (.12f + .05f * k), w * .80f, dark ? 0x4014A58B : 0x404FD1B5);
-            light(c, w * (.08f + .08f * k), h * (.45f + .07f * s), w * .75f, dark ? 0x332B5FB8 : 0x308FB8FF);
-            light(c, w * (.75f - .12f * s), h * (.88f + .04f * k), w * .85f, dark ? 0x28B98428 : 0x38F4C76A);
+            light(c, w * (.85f + .10f * s), h * (.12f + .05f * k), w * .80f, dark ? 0x6614A58B : 0x734FD1B5);
+            light(c, w * (.08f + .08f * k), h * (.45f + .07f * s), w * .75f, dark ? 0x552B5FB8 : 0x558FB8FF);
+            light(c, w * (.75f - .12f * s), h * (.88f + .04f * k), w * .85f, dark ? 0x44B98428 : 0x66F4C76A);
         }
     }
 

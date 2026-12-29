@@ -944,12 +944,7 @@ public class MainActivity extends Activity {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = Ui.column(this);
         box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        GradientDrawable back = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            Ui.dark ? new int[]{0xF21B302C, 0xF20F1C22} : new int[]{0xF2FFFFFF, 0xF2EAF5F1});
-        back.setCornerRadius(dp(28));
-        back.setStroke(dp(1), Ui.dark ? 0x40FFFFFF : 0xFFFFFFFF);
-        box.setBackground(back);
-        box.setPadding(dp(10), dp(12), dp(10), dp(12));
+        box.setPadding(dp(4), dp(6), dp(4), dp(6));
         if (title != null) {
             TextView t = Ui.text(this, title, 16, Ui.ink());
             t.setGravity(Gravity.CENTER);
@@ -967,21 +962,20 @@ public class MainActivity extends Activity {
         }
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
-        d.setContentView(scroll);
+        GlassPane pane = new GlassPane(this, stage);
+        pane.addView(scroll, -1, -2);
+        d.setContentView(pane);
         Window w = d.getWindow();
         w.setBackgroundDrawable(new ColorDrawable(0));
         w.setGravity(Gravity.BOTTOM);
         w.setDimAmount(.35f);
-        if (Build.VERSION.SDK_INT >= 31) {
-            w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-            w.getAttributes().setBlurBehindRadius(dp(18));
-        }
         WindowManager.LayoutParams lp = w.getAttributes();
         lp.y = dp(10);
         w.setAttributes(lp);
         d.show();
         w.setLayout(getResources().getDisplayMetrics().widthPixels - dp(20), -2);
-        Ui.enter(scroll, 0, 60);
+        Ui.enter(pane, 0, 60);
+        pane.postDelayed(pane::invalidate, 80);
     }
 
     private void share(String text) {
