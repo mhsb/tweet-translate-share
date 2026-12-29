@@ -231,8 +231,6 @@ public class MainActivity extends Activity {
         list.setDivider(null);
         list.setSelector(new ColorDrawable(0));
         list.setVerticalScrollBarEnabled(false);
-        list.setVerticalFadingEdgeEnabled(true);
-        list.setFadingEdgeLength(dp(18));
         list.setPadding(dp(6), dp(2), dp(6), dp(2));
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
     }
@@ -692,15 +690,13 @@ public class MainActivity extends Activity {
         lessonText = Ui.text(this, "", repo.prefs.getInt("size", 17), Ui.ink());
         lessonText.setLineSpacing(0, 1.45f);
         lessonText.setTextIsSelectable(true);
-        lessonText.setBackground(Ui.glass(this, Ui.PANE, 24));
-        lessonText.setPadding(dp(23), dp(19), dp(23), dp(29));
+        lessonText.setPadding(dp(18), dp(14), dp(18), dp(20));
         FrameLayout box = new FrameLayout(this);
-        box.setPadding(dp(6), 0, dp(6), 0);
-        box.addView(lessonText, -1, -2);
-        scroll.addView(box);
-        scroll.setVerticalFadingEdgeEnabled(true);
-        scroll.setFadingEdgeLength(dp(24));
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        box.setBackground(Ui.glass(this, Ui.PANE, 24));
+        box.setPadding(dp(7), dp(7), dp(7), dp(7));
+        scroll.addView(lessonText, -1, -2);
+        box.addView(scroll, -1, -1);
+        root.addView(box, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout panel = Ui.column(this);
         panel.setBackground(Ui.glass(this, Ui.PANE, 32));
@@ -735,8 +731,8 @@ public class MainActivity extends Activity {
             if (isShownPlaying()) send(PlayerService.TOGGLE);
             else play(shown);
         });
-        bigPlay.setBackground(Ui.touch(this, Ui.SOLID, 42));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(84), dp(84));
+        bigPlay.setBackground(Ui.touch(this, Ui.SOLID, 50));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(100), dp(100));
         p.setMargins(dp(2), 0, dp(2), 0);
         keys.addView(bigPlay, p);
         keys.addView(skip("۳۰+", 30000), dp(58), dp(48));
@@ -748,6 +744,8 @@ public class MainActivity extends Activity {
         tools.addView(step("−", -0.25f), dp(50), dp(50));
         speedChip = Ui.chip(this, "", Ui.accent(), Ui.ACTIVE, this::chooseSpeed);
         speedChip.setPadding(0, 0, 0, 0);
+        flat(speedChip);
+        speedChip.setTextSize(18);
         tools.addView(speedChip, dp(80), dp(50));
         tools.addView(step("+", 0.25f), dp(50), dp(50));
         tools.addView(skip("۱ دقیقه جلو", 60000), Ui.weight());
@@ -774,6 +772,7 @@ public class MainActivity extends Activity {
         TextView t = Ui.chip(this, label, Ui.ink(), Ui.PANE, () -> {
             if (isShownPlaying()) PlayerService.self.seekBy(ms);
         });
+        flat(t);
         t.setPadding(0, dp(8), 0, dp(8));
         t.setTextSize(Math.abs(ms) == 60000 ? 13 : 16);
         return t;
@@ -782,6 +781,7 @@ public class MainActivity extends Activity {
     private TextView step(String label, float by) {
         TextView t = Ui.chip(this, label, Ui.ink(), Ui.PANE, () ->
             setSpeed(Math.max(0.5f, Math.min(3f, repo.prefs.getFloat("speed", 1f) + by))));
+        flat(t);
         t.setPadding(0, 0, 0, 0);
         t.setTextSize(22);
         return t;
@@ -791,6 +791,12 @@ public class MainActivity extends Activity {
         if (PlayerService.self != null) PlayerService.self.setSpeed(value);
         else repo.prefs.edit().putFloat("speed", value).apply();
         updateChips();
+    }
+
+    private void flat(View v) {
+        android.util.TypedValue value = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, value, true);
+        v.setBackgroundResource(value.resourceId);
     }
 
     private void updateChips() {

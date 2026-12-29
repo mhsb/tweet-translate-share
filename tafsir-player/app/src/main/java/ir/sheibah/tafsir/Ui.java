@@ -84,49 +84,52 @@ final class Ui {
             box.set(getBounds());
             box.inset(spread, spread);
             if (box.width() <= 0 || box.height() <= 0) return;
-            float r = Math.min(radius, box.height() / 2);
+            // tighter corners read as a cut pane; only round buttons stay fully round
+            float big = radius >= spread * 8 ? radius : radius * .7f;
+            float r = Math.min(big, box.height() / 2);
+            float px = spread / 5; // about one dp
             outline.reset();
             outline.addRoundRect(box, r, r, Path.Direction.CW);
 
-            // shadow is painted only outside the pane, so it does not muddy the glass
+            // one short, close shadow outside the pane: a sheet lying just above the page
             c.save();
             if (android.os.Build.VERSION.SDK_INT >= 26) c.clipOutPath(outline);
             else c.clipPath(outline, android.graphics.Region.Op.DIFFERENCE);
             paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
-            int steps = 6;
-            for (int i = steps; i >= 1; i--) {
-                float grow = spread * i / steps;
-                ring.set(box);
-                ring.inset(-grow, -grow);
-                ring.offset(0, spread * .45f);
-                paint.setColor(kind == SOLID ? (dark ? 0x140FD6B0 : 0x120F8A75) : (dark ? 0x12000000 : 0x07203A34));
-                c.drawRoundRect(ring, r + grow, r + grow, paint);
-            }
+            paint.setColor(dark ? 0x40000000 : 0x140E2E27);
+            ring.set(box);
+            ring.offset(0, px * 2);
+            c.drawRoundRect(ring, r, r, paint);
             c.restore();
 
-            int top, bottom;
+            int sheen, body;
             if (kind == SOLID) {
-                top = 0xFF17A58C;
-                bottom = PRIMARY_DARK;
+                sheen = 0xF2139880;
+                body = 0xF20D7A67;
             } else if (kind == ACTIVE) {
-                top = dark ? 0x665EDCC0 : 0xE6D3F5EA;
-                bottom = dark ? 0x2E5EDCC0 : 0xB3BFEBDD;
+                sheen = dark ? 0x4D5EDCC0 : 0xB3CFF3E8;
+                body = dark ? 0x385EDCC0 : 0x99C2EDE0;
             } else {
-                top = dark ? 0x26FFFFFF : 0xD9FFFFFF;
-                bottom = dark ? 0x0DFFFFFF : 0x8CFFFFFF;
+                sheen = dark ? 0x1FFFFFFF : 0x85FFFFFF;
+                body = dark ? 0x12FFFFFF : 0x5CFFFFFF;
             }
+            // a reflection with a hard border, not a fade
             paint.setColor(0xFF000000);
-            paint.setShader(new LinearGradient(box.left, box.top, box.right * .6f, box.bottom,
-                top, bottom, Shader.TileMode.CLAMP));
+            paint.setShader(new LinearGradient(box.left, box.top, box.left + box.height() * .9f,
+                box.top + box.height() * 1.6f, new int[]{sheen, sheen, body, body},
+                new float[]{0, .36f, .362f, 1}, Shader.TileMode.CLAMP));
             c.drawRoundRect(box, r, r, paint);
 
+            // crisp double edge: thin dark outline, bright line just inside it
+            paint.setShader(null);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, spread / 5));
-            paint.setShader(new LinearGradient(box.left, box.top, box.left, box.bottom,
-                dark ? 0x59FFFFFF : 0xFFFFFFFF, dark ? 0x12FFFFFF : 0x40FFFFFF, Shader.TileMode.CLAMP));
-            box.inset(.5f, .5f);
+            paint.setStrokeWidth(px);
+            paint.setColor(dark ? 0x80000000 : 0x2E0E4A3E);
             c.drawRoundRect(box, r, r, paint);
+            box.inset(px, px);
+            paint.setColor(kind == SOLID ? 0x80FFFFFF : dark ? 0x52FFFFFF : 0xF2FFFFFF);
+            c.drawRoundRect(box, r - px, r - px, paint);
         }
 
         @Override public void setAlpha(int a) { }
@@ -180,7 +183,7 @@ final class Ui {
         front.setCornerRadius(dp(c, 4));
         front.setSize(-1, dp(c, 6));
         LayerDrawable layers = new LayerDrawable(new Drawable[]{back,
-            new ClipDrawable(front, Gravity.START, ClipDrawable.HORIZONTAL)});
+            new ClipDrawable(front, Gravity.RIGHT, ClipDrawable.HORIZONTAL)});
         layers.setId(0, android.R.id.background);
         layers.setId(1, android.R.id.progress);
         for (int i = 0; i < 2; i++) {

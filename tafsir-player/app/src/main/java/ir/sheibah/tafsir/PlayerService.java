@@ -98,6 +98,9 @@ public class PlayerService extends MediaBrowserService {
         media.setActive(true);
         setSessionToken(media.getSessionToken());
         registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+        IntentFilter car = new IntentFilter("androidx.car.app.connection.action.CAR_CONNECTION_UPDATED");
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(carChanged, car, Context.RECEIVER_EXPORTED);
+        else registerReceiver(carChanged, car);
         ui.postDelayed(tick, 5000);
     }
 
@@ -337,6 +340,23 @@ public class PlayerService extends MediaBrowserService {
             title, action(a)).build();
     }
 
+    /** Same check androidx.car.app's CarConnection makes. */
+    private boolean carConnected() {
+        try (android.database.Cursor c = getContentResolver().query(
+                Uri.parse("content://androidx.car.app.connection"),
+                new String[]{"CarConnectionState"}, null, null, null)) {
+            return c != null && c.moveToFirst() && c.getInt(0) != 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private final BroadcastReceiver carChanged = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (current != null) show();
+        }
+    };
+
     private void show() {
         boolean playing = playing();
         String title = current == null ? "تفسیر" : current.title;
@@ -347,17 +367,19 @@ public class PlayerService extends MediaBrowserService {
             .putLong(MediaMetadata.METADATA_KEY_DURATION, duration()).build());
         int speedIcon = getResources().getIdentifier(speedIcon(speed), "drawable", getPackageName());
         // No SKIP_TO_PREVIOUS: Android 13+ then gives that slot to our own buttons (back, forward, speed).
-        media.setPlaybackState(new PlaybackState.Builder()
+        boolean car = carConnected();
+        PlaybackState.Builder state = new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                 | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP
+                | (car ? PlaybackState.ACTION_SKIP_TO_PREVIOUS : 0)
                 | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH)
             .addCustomAction(BACK, "۱۵ ثانیه عقب", R.drawable.back15)
             .addCustomAction(FORWARD, "۳۰ ثانیه جلو", R.drawable.fwd30)
             .addCustomAction(SPEED, "سرعت " + speed, speedIcon)
-            .addCustomAction(PREV, "جلسهٔ قبل", android.R.drawable.ic_media_previous)
             .setState(playing ? PlaybackState.STATE_PLAYING
-                : loading ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PAUSED, position(), speed)
-            .build());
+                : loading ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PAUSED, position(), speed);
+        if (!car) state.addCustomAction(PREV, "جلسهٔ قبل", android.R.drawable.ic_media_previous);
+        media.setPlaybackState(state.build());
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(this, "play") : new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.ic_media_play)
@@ -517,6 +539,7 @@ public class PlayerService extends MediaBrowserService {
         release();
         media.release();
         unregisterReceiver(noisy);
+        unregisterReceiver(carChanged);
         ui.removeCallbacksAndMessages(null);
         self = null;
     }
