@@ -90,7 +90,8 @@ final class Ui {
 
             // shadow is painted only outside the pane, so it does not muddy the glass
             c.save();
-            c.clipOutPath(outline);
+            if (android.os.Build.VERSION.SDK_INT >= 26) c.clipOutPath(outline);
+            else c.clipPath(outline, android.graphics.Region.Op.DIFFERENCE);
             paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
             int steps = 6;
