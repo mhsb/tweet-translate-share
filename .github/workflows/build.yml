@@ -10,6 +10,7 @@ on:
       - '.github/workflows/reelsyar.yml'
       - 'tafsir-player/**'
       - '.github/workflows/tafsir-player.yml'
+      - '.github/workflows/tafsir-bazaar.yml'
   workflow_dispatch:
 
 permissions:
