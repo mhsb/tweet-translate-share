@@ -7,16 +7,19 @@ android {
         applicationId 'ir.sheibah.tafsir'
         minSdk 24
         targetSdk 34
-        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
-        versionName "2.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '1'}"
+        versionCode((System.getenv('VERSION_CODE') ?: System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName "2.0.${System.getenv('VERSION_CODE') ?: System.getenv('GITHUB_RUN_NUMBER') ?: '1'}"
     }
     signingConfigs {
         release {
-            // personal-use key, committed on purpose (same approach as the other apps here)
-            storeFile file('release.jks')
-            storePassword 'tafsir2026'
+            // The store build gets a private key from CI secrets. release.jks is only for test builds:
+            // it is public in this repository and must never sign a published app.
+            def store = System.getenv('TAFSIR_KEYSTORE')
+            def secret = store ? System.getenv('TAFSIR_KEYSTORE_PASSWORD') : 'tafsir2026'
+            storeFile store ? file(store) : file('release.jks')
+            storePassword secret
             keyAlias 'release'
-            keyPassword 'tafsir2026'
+            keyPassword secret
         }
     }
     buildTypes { release { signingConfig signingConfigs.release } }
