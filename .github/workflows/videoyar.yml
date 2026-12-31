@@ -43,13 +43,13 @@ jobs:
         run: gradle :app:assembleRelease --no-daemon
 
       - name: Prepare APK
-        run: cp app/build/outputs/apk/release/app-release.apk videoyar.apk
+        run: cp app/build/outputs/apk/release/app-release.apk bez2gushi.apk
 
       - name: Upload workflow artifact (backup)
         uses: actions/upload-artifact@v4
         with:
-          name: videoyar-${{ github.run_number }}
-          path: videoyar/videoyar.apk
+          name: bez2gushi-${{ github.run_number }}
+          path: videoyar/bez2gushi.apk
 
       - name: Publish GitHub release "videoyar-latest"
         env:
@@ -63,8 +63,9 @@ jobs:
           git push -f origin refs/tags/videoyar-latest
 
           if gh release view videoyar-latest >/dev/null 2>&1; then
-            gh release edit videoyar-latest --notes "$NOTES" --prerelease
+            gh release edit videoyar-latest --title "ایناروبگیر/بذاتوگوشی (bez2gushi)" --notes "$NOTES" --prerelease
           else
-            gh release create videoyar-latest --prerelease --title "ویدیویار (آخرین نسخه)" --notes "$NOTES"
+            gh release create videoyar-latest --prerelease --title "ایناروبگیر/بذاتوگوشی (bez2gushi) (آخرین نسخه)" --notes "$NOTES"
           fi
-          gh release upload videoyar-latest videoyar.apk --clobber
+          gh release upload videoyar-latest bez2gushi.apk --clobber
+          gh release delete-asset videoyar-latest videoyar.apk --yes || true

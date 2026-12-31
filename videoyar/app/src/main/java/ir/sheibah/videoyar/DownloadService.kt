@@ -103,25 +103,46 @@ class DownloadService : Service() {
             Engine.init(this)
             notifications.notify(PROGRESS_ID, progress("در حال دانلود", 0))
 
-            val request = YoutubeDLRequest(job.url)
-            request.addOption("-f", job.selector)
-            job.sort?.let { request.addOption("-S", it) }
-            request.addOption("--no-playlist")
-            request.addOption("--playlist-items", "1-4")
-            request.addOption("--merge-output-format", "mp4")
-            request.addOption("--remux-video", "mp4")
-            request.addOption("--no-mtime")
-            request.addOption("--socket-timeout", "20")
-            request.addOption("-o", File(dir, "videoyar_%(id).40B.%(ext)s").absolutePath)
-
             var shown = -1
-            YoutubeDL.getInstance().execute(request, job.processId, { percent, _, _ ->
-                val p = percent.toInt()
-                if (p != shown && !job.cancelled) {
-                    shown = p
-                    notifications.notify(PROGRESS_ID, progress("در حال دانلود", p))
+            fun download(info: File?) {
+                // With saved info, yt-dlp starts downloading at once instead of reading the page again.
+                val request = if (info != null) YoutubeDLRequest(emptyList<String>()) else YoutubeDLRequest(job.url)
+                if (info != null) request.addOption("--load-info-json", info.absolutePath)
+                Engine.speedOptions(this, request)
+                request.addOption("-f", job.selector)
+                job.sort?.let { request.addOption("-S", it) }
+                request.addOption("--no-playlist")
+                request.addOption("--playlist-items", "1-4")
+                request.addOption("--merge-output-format", "mp4")
+                request.addOption("--remux-video", "mp4")
+                request.addOption("--no-mtime")
+                request.addOption("--socket-timeout", "20")
+                request.addOption("--concurrent-fragments", "4")
+                request.addOption("-o", File(dir, "bez2gushi_%(id).40B.%(ext)s").absolutePath)
+                YoutubeDL.getInstance().execute(request, job.processId, { percent, _, _ ->
+                    val p = percent.toInt()
+                    if (p != shown && !job.cancelled) {
+                        shown = p
+                        notifications.notify(PROGRESS_ID, progress("در حال دانلود", p))
+                    }
+                })
+            }
+
+            // Video links expire, so only recent info is reused; if it fails, start from the link.
+            val info = Engine.infoFile(this, job.url)
+                .takeIf { it.exists() && System.currentTimeMillis() - it.lastModified() < 30 * 60 * 1000 }
+            if (info == null) {
+                download(null)
+            } else {
+                try {
+                    download(info)
+                } catch (e: Exception) {
+                    if (job.cancelled) throw e
+                    info.delete()
+                    dir.listFiles()?.forEach { it.delete() }
+                    download(null)
                 }
-            })
+            }
             if (job.cancelled) return
 
             val files = dir.listFiles().orEmpty()
@@ -136,13 +157,13 @@ class DownloadService : Service() {
         }
     }
 
-    /** Copies the file to Movies/VideoYar so it shows up in the gallery. */
+    /** Copies the file to Movies/bez2gushi so it shows up in the gallery. */
     private fun save(file: File): Uri {
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "video/mp4"
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
             put(MediaStore.Video.Media.MIME_TYPE, mime)
-            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/VideoYar")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/bez2gushi")
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
         val uri = checkNotNull(contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)) {

@@ -7,6 +7,7 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 
 /** One quality button. */
 data class Quality(
@@ -16,6 +17,11 @@ data class Quality(
     val bytes: Long,       // 0 = unknown
     val exact: Boolean,
 )
+
+/** Shown at once, before the real sizes are known. */
+val PRESETS = listOf(1080, 720, 480, 360).map {
+    Quality(it, "bv*+ba/b", "res:$it,vcodec:h264,acodec:m4a", 0, false)
+}
 
 /** Wrapper around yt-dlp. All public functions block on an IO thread. */
 object Engine {
@@ -28,6 +34,15 @@ object Engine {
     private fun prefs(context: Context) = context.getSharedPreferences("engine", Context.MODE_PRIVATE)
 
     fun lastUpdate(context: Context): Long = prefs(context).getLong("updated", 0L)
+
+    /** Where the result of the last lookup of [url] is kept, so the download need not repeat it. */
+    fun infoFile(context: Context, url: String) = File(context.cacheDir, "info-${url.hashCode()}.json")
+
+    /** Keeps yt-dlp's solved YouTube player data between runs (much faster the next time). */
+    fun speedOptions(context: Context, request: YoutubeDLRequest) {
+        request.addOption("--cache-dir", File(context.cacheDir, "ytdlp").absolutePath)
+        request.addOption("--extractor-args", "youtube:skip=hls,dash,translated_subs")
+    }
 
     fun init(context: Context) = synchronized(initLock) {
         if (!ready) {
@@ -76,7 +91,7 @@ object Engine {
         }
         onStatus("دریافت کیفیت‌ها…")
         val json = try {
-            dump(url, processId)
+            dump(context, url, processId)
         } catch (e: YoutubeDL.CanceledException) {
             throw e
         } catch (e: Exception) {
@@ -84,14 +99,17 @@ object Engine {
             if (System.currentTimeMillis() - lastUpdate(context) < DAY) throw e
             onStatus("به‌روزرسانی موتور و تلاش دوباره…")
             if (!update(context)) throw e
-            dump(url, processId)
+            dump(context, url, processId)
         }
+        infoFile(context, url).writeText(json.toString())
         parse(json)
     }
 
-    private fun dump(url: String, processId: String): JSONObject {
+    private fun dump(context: Context, url: String, processId: String): JSONObject {
         val request = YoutubeDLRequest(url)
+        speedOptions(context, request)
         request.addOption("--dump-single-json")
+        request.addOption("--no-check-formats")
         request.addOption("--no-playlist")
         request.addOption("--playlist-items", "1-4")
         request.addOption("--socket-timeout", "20")

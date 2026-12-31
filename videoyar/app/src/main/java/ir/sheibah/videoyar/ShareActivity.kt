@@ -5,51 +5,43 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** The share target: a small bottom panel on top of the app the link came from. */
+/** The share target: a few floating buttons on top of the app the link came from. */
 class ShareActivity : ComponentActivity() {
 
     private var url: String = ""
@@ -79,7 +71,12 @@ class ShareActivity : ComponentActivity() {
         ) {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        setContent { VideoYarTheme { Sheet() } }
+        // Only as big as its buttons: the rest of the screen stays visible and touchable.
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+        window.setGravity(Gravity.BOTTOM)
+        setContent { VideoYarTheme { Floating() } }
+        window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
         load()
     }
 
@@ -118,49 +115,36 @@ class ShareActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Sheet() {
+    private fun Floating() {
         // Only one quality: no need to ask.
         LaunchedEffect(send, options) {
             val list = options
             if (send != null && list != null && list.size == 1) start(list.first())
         }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.35f))
-                .clickable(remember { MutableInteractionSource() }, indication = null) { finish() },
-            contentAlignment = Alignment.BottomCenter,
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                tonalElevation = 3.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(remember { MutableInteractionSource() }, indication = null) {},
-            ) {
-                Column(
-                    Modifier.navigationBarsPadding().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    val message = error
-                    if (message != null) {
-                        Text(message, color = MaterialTheme.colorScheme.error)
-                        Row {
-                            Button(onClick = { load() }) { Text("تلاش دوباره") }
-                            TextButton(onClick = { finish() }) { Text("بستن") }
-                        }
-                    } else {
-                        Choice("ارسال به ایتا", true)
-                        Choice("فقط دانلود", false)
-                        if (options == null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Text(
-                                    status,
-                                    Modifier.padding(start = 8.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
+            Soft(Modifier.size(36.dp), CircleShape, onClick = { finish() }) {
+                Icon(Icons.Close, "بستن", Modifier.size(18.dp), tint = Muted)
+            }
+            val message = error
+            if (message != null) {
+                Soft(Modifier.fillMaxWidth()) {
+                    Text(message, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+                SoftButton("تلاش دوباره", Icons.Refresh) { load() }
+            } else {
+                Choice("ارسال به ایتا", Icons.Send, true)
+                Choice("فقط دانلود", Icons.Download, false)
+                if (options == null) {
+                    Soft(shape = RoundedCornerShape(50)) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                            Text(status, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -171,33 +155,34 @@ class ShareActivity : ComponentActivity() {
     /** A main button, with the quality buttons next to it once it is chosen. */
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    private fun Choice(label: String, value: Boolean) {
+    private fun Choice(label: String, icon: ImageVector, value: Boolean) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val modifier = Modifier.width(132.dp)
+            SoftButton(label, icon, Modifier.width(150.dp), selected = send == value) { send = value }
             if (send == value) {
-                Button(onClick = {}, modifier = modifier) { Text(label) }
-            } else {
-                OutlinedButton(onClick = { send = value }, modifier = modifier) { Text(label) }
-            }
-            val list = options
-            if (send == value && list != null && list.size > 1) {
-                FlowRow(
-                    Modifier.weight(1f).padding(start = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    list.forEach { quality ->
-                        OutlinedButton(
-                            onClick = { start(quality) },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(),
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    if (quality.res > 0) "${quality.res}p" else "بهترین",
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                                Text(sizeLabel(quality), style = MaterialTheme.typography.labelSmall)
+                // Presets can be tapped right away; real sizes replace them when they arrive.
+                val list = options ?: PRESETS
+                if (options == null || list.size > 1) {
+                    FlowRow(
+                        Modifier.weight(1f).padding(start = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        list.forEach { quality ->
+                            Soft(shape = RoundedCornerShape(14.dp), onClick = { start(quality) }) {
+                                Column(
+                                    Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        if (quality.res > 0) "${quality.res}p" else "بهترین",
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                    Text(
+                                        if (options == null) "…" else sizeLabel(quality),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Muted,
+                                    )
+                                }
                             }
                         }
                     }
