@@ -1,0 +1,70 @@
+name: build-videoyar
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'videoyar/**'
+      - '.github/workflows/videoyar.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-videoyar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: videoyar
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build signed release APK
+        run: gradle :app:assembleRelease --no-daemon
+
+      - name: Prepare APK
+        run: cp app/build/outputs/apk/release/app-release.apk videoyar.apk
+
+      - name: Upload workflow artifact (backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: videoyar-${{ github.run_number }}
+          path: videoyar/videoyar.apk
+
+      - name: Publish GitHub release "videoyar-latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Commit: ${GITHUB_SHA}
+          Build number: ${GITHUB_RUN_NUMBER}
+          Version: 1.0.${GITHUB_RUN_NUMBER}"
+
+          git tag -f videoyar-latest "$GITHUB_SHA"
+          git push -f origin refs/tags/videoyar-latest
+
+          if gh release view videoyar-latest >/dev/null 2>&1; then
+            gh release edit videoyar-latest --notes "$NOTES" --prerelease
+          else
+            gh release create videoyar-latest --prerelease --title "ویدیویار (آخرین نسخه)" --notes "$NOTES"
+          fi
+          gh release upload videoyar-latest videoyar.apk --clobber
