@@ -41,7 +41,7 @@ object Engine {
     /** Keeps yt-dlp's solved YouTube player data between runs (much faster the next time). */
     fun speedOptions(context: Context, request: YoutubeDLRequest) {
         request.addOption("--cache-dir", File(context.cacheDir, "ytdlp").absolutePath)
-        request.addOption("--extractor-args", "youtube:skip=hls,dash,translated_subs")
+        request.addOption("--extractor-args", "youtube:skip=dash,translated_subs")
     }
 
     fun init(context: Context) = synchronized(initLock) {
